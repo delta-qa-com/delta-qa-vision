@@ -22,6 +22,10 @@ Delta-QA's visual regression SDK for Ruby tests on Selenium, Playwright, Ferrum,
 gem "delta-qa-vision", group: :test
 ```
 
+While the SDK is in beta, Bundler prefers a stable release when there is one: to take a beta, name one in
+the requirement:
+`gem "delta-qa-vision", ">= 0.0.1.beta2", group: :test` (or `gem install delta-qa-vision --pre`).
+
 ## Environment variables
 
 | Variable | Purpose |

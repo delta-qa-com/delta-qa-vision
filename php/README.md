@@ -13,6 +13,8 @@ Delta-QA's visual regression SDK for php-webdriver. A test sends its pages to De
 composer require --dev delta-qa/vision
 ```
 
+While the SDK is in beta, ask Composer for a beta release: `composer require --dev delta-qa/vision:@beta`.
+
 ## Environment variables
 
 | Variable | Purpose |

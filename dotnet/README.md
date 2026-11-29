@@ -14,6 +14,8 @@ dotnet add package DeltaQa.Vision             # a Selenium test
 dotnet add package DeltaQa.Vision.Playwright  # a Playwright test
 ```
 
+While the SDK is in beta, add `--prerelease` to the command: without it, `dotnet add package` looks for a stable release only.
+
 Each package brings its framework's adapter alone: a Playwright test pulls no Selenium, a Selenium test no Playwright. Both bring `DeltaQa.Vision.Core`, the settings, results and errors they share.
 
 ## Environment variables

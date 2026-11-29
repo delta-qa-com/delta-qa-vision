@@ -16,6 +16,9 @@ pip install "delta-qa-vision[selenium]" # with Selenium
 pip install "delta-qa-vision[playwright]" # with Playwright
 ```
 
+While the SDK is in beta, pip prefers a stable release when there is one: to take a beta, add `--pre` to
+the command, or name one in your requirements (`delta-qa-vision>=0.0.1b2`).
+
 ## Environment variables
 
 | Variable | Purpose |
