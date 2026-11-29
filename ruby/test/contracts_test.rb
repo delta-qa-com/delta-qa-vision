@@ -166,6 +166,9 @@ class ContractsTest < Minitest::Test
     assert_equal "The page never applied the size 400x300: no resize event came within 10000 ms", error.message
     assert_includes driver.scripts.find { |s| s.include?("Promise.race") }, "setTimeout(() => resolve(false), 10000)"
     assert_includes driver.scripts.last, "removeEventListener('resize', window.__deltaQaOnResize)"
+    # The timeout's timer is named, then cleared: the page keeps none.
+    assert_includes driver.scripts.find { |s| s.include?("Promise.race") }, "window.__deltaQaResizeTimer = setTimeout("
+    assert_includes driver.scripts.last, "clearTimeout(window.__deltaQaResizeTimer)"
   end
 
   # --- A file read outside the page ----------------------------------------------------------------------------

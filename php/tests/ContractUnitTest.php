@@ -172,6 +172,9 @@ final class ContractUnitTest extends TestCase
         $waits = array_values(array_filter($page->scripts, static fn (string $script): bool => str_contains($script, 'Promise.race')));
         self::assertStringContainsString('setTimeout(() => resolve(false), 10000)', $waits[0]);
         self::assertStringContainsString("removeEventListener('resize', window.__deltaQaOnResize)", $page->scripts[count($page->scripts) - 1]);
+        // The timeout's timer is named, then cleared: the page keeps none.
+        self::assertStringContainsString('window.__deltaQaResizeTimer = setTimeout(', $waits[0]);
+        self::assertStringContainsString('clearTimeout(window.__deltaQaResizeTimer)', $page->scripts[count($page->scripts) - 1]);
     }
 
     // --- A file read outside the page ----------------------------------------------------------------------------

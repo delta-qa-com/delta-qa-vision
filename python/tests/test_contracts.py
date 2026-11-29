@@ -148,6 +148,9 @@ def test_a_resize_that_never_applies_is_named_and_its_listener_removed():
     assert RESIZE_TIMEOUT_MS == 10_000
     assert "setTimeout(() => resolve(false), 10000)" in next(s for s in driver.scripts if "Promise.race" in s)
     assert "removeEventListener('resize', window.__deltaQaOnResize)" in driver.scripts[-1]
+    # The timeout's timer is named, then cleared: the page keeps none.
+    assert "window.__deltaQaResizeTimer = setTimeout(" in next(s for s in driver.scripts if "Promise.race" in s)
+    assert "clearTimeout(window.__deltaQaResizeTimer)" in driver.scripts[-1]
 
 
 # --- A file read outside the page ----------------------------------------------------------------------------

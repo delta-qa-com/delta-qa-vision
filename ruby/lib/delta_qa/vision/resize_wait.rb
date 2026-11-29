@@ -15,12 +15,14 @@ module DeltaQa
       # An expression: whether the resize event came.
       FIRED = "window.__deltaQaResizeFired === true".freeze
       # An expression: the promise of the listener, false at the end of the timeout — for a framework that cannot bound
-      # an evaluation itself.
+      # an evaluation itself. The timer is named on the window: FORGET clears it, the page keeps none.
       RESIZED_OR_TIMEOUT = "Promise.race([window.__deltaQaResized, " \
-                           "new Promise((resolve) => setTimeout(() => resolve(false), #{TIMEOUT_MS}))])".freeze
+                           "new Promise((resolve) => { window.__deltaQaResizeTimer = " \
+                           "setTimeout(() => resolve(false), #{TIMEOUT_MS}); })])".freeze
       # Statements: take the listener off and settle its promise.
       FORGET = "if (window.__deltaQaOnResize) window.removeEventListener('resize', window.__deltaQaOnResize); " \
                "if (window.__deltaQaSettleResize) window.__deltaQaSettleResize(false); " \
+               "clearTimeout(window.__deltaQaResizeTimer); delete window.__deltaQaResizeTimer; " \
                "delete window.__deltaQaOnResize; delete window.__deltaQaSettleResize; " \
                "delete window.__deltaQaResized; delete window.__deltaQaResizeFired;".freeze
 

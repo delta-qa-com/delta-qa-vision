@@ -28,10 +28,13 @@ _CHANGING = ("stale element", "no such frame", "execution context was destroyed"
 _LISTEN_RESIZE = ("window.__deltaQaResized = new Promise((resolve) => {"
                   " window.__deltaQaOnResize = () => resolve(true);"
                   " window.addEventListener('resize', window.__deltaQaOnResize, { once: true }); });")
+# The timeout's timer is named on the window too: the forgetting clears it, the page keeps none.
 _WAIT_RESIZE = (f"return Promise.race([window.__deltaQaResized,"
-                f" new Promise((resolve) => setTimeout(() => resolve(false), {RESIZE_TIMEOUT_MS}))]);")
+                f" new Promise((resolve) => {{ window.__deltaQaResizeTimer ="
+                f" setTimeout(() => resolve(false), {RESIZE_TIMEOUT_MS}); }})]);")
 _FORGET_RESIZE = ("if (window.__deltaQaOnResize) window.removeEventListener('resize', window.__deltaQaOnResize);"
-                  " delete window.__deltaQaOnResize; delete window.__deltaQaResized;")
+                  " clearTimeout(window.__deltaQaResizeTimer);"
+                  " delete window.__deltaQaOnResize; delete window.__deltaQaResized; delete window.__deltaQaResizeTimer;")
 
 R = TypeVar("R")
 
