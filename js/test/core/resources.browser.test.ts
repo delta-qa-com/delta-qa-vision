@@ -638,7 +638,7 @@ describe("a deferred image out of the loaded area — the candidate the browser 
         await expect.poll(width, { timeout: 10_000 }).toBe(1);
       } catch (failure) {
         const asked = await shown.evaluate((image: HTMLImageElement) => ({ currentSrc: image.currentSrc, complete: image.complete }));
-        const sent = taken.read.resources.map((resource) => `${resource.url} (${resource.status})`).filter((url) => url.includes("/lazy/"));
+        const sent = taken.read.resources.map((resource) => `${resource.url} (${resource.status}, ${resource.bytes.length} bytes)`).filter((url) => url.includes("/lazy/"));
         const tag = /<img[^>]*id="shown"[^>]*>/.exec(taken.snapshot.html)?.[0];
         throw new Error(
           `The image shown again is empty. Live page: ${liveCandidate}. Tag sent: ${tag}. Images sent: ${sent.join(", ")}. ` +
