@@ -34,7 +34,10 @@ jobs:
           node-version: ${{ matrix.node }}
       - run: npm ci
       - run: npm install --no-save "@playwright/test@~${{ matrix.playwright }}.0"
-      - run: npx playwright install --with-deps chromium
+      # Chromium for every adapter; Firefox for the test that refuses a browser outside Chromium's family.
+      - run: npx playwright install --with-deps chromium firefox
+      # Ubuntu forbids the user namespaces Chrome's sandbox needs; Puppeteer and TestCafe launch it sandboxed.
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: npm run build
       - run: npm test
 
@@ -108,7 +111,8 @@ jobs:
           persist-credentials: false
       - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
         with:
-          php-version: "8.3"
+          # The tests' own tools (PHPUnit) need PHP 8.4; the SDK itself runs from PHP 8.1.
+          php-version: "8.4"
           extensions: curl, json
       - run: composer install --no-interaction
       - run: php scripts/copy_capture.php
