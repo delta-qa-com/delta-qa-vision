@@ -623,7 +623,7 @@ describe("a deferred image out of the loaded area — the candidate the browser 
       await page.route("**/*", (route) => {
         const url = route.request().url();
         if (url === taken.snapshot.url) {
-          return route.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: taken.snapshot.html });
+          return route.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: asDeltaQaReopensIt(taken.snapshot.html) });
         }
         const resource = cited.get(url);
         return resource === undefined
@@ -649,6 +649,18 @@ describe("a deferred image out of the loaded area — the candidate the browser 
     } finally {
       await context.close();
     }
+  }
+
+  /**
+   * The page as Delta-QA reopens it: an image whose candidate the capture noted (`data-deltaqa-chosen`)
+   * shows that one — its `src`, `srcset` and `sizes` inert, the noted address its `src` —, and the
+   * `<source>` of its `<picture>` choose no more (`data-deltaqa-unchosen`).
+   */
+  function asDeltaQaReopensIt(html: string): string {
+    const inert = (tag: string, names: string) => tag.replace(new RegExp(`\\s(${names})=`, "g"), " data-dqa-inert-$1=");
+    return html
+      .replace(/<img\b[^>]*\sdata-deltaqa-chosen=[^>]*>/g, (tag) => inert(tag, "src|srcset|sizes").replace(" data-deltaqa-chosen=", " src="))
+      .replace(/<source\b[^>]*\sdata-deltaqa-unchosen=[^>]*>/g, (tag) => inert(tag, "srcset|sizes"));
   }
 
   const BELOW = '<div style="height: 5000px"></div>';
