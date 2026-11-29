@@ -169,7 +169,7 @@ await vision.check("Basket", { region: page.locator("#basket") });
 
 | Setting | Meaning |
 |---|---|
-| `ignore` | The elements left out of the comparison, on both pages — a date, an advert |
+| `ignore` | The elements left out of the comparison, on both pages — a date, an advert. An element inside a line of text is ignored with the block that carries its line |
 | `region` | The only element compared, without the elements to ignore it holds; absent, the whole page is |
 
 Each element a locator matches is one zone, recognised by Delta-QA on both pages it compares. With several sizes, the zones are designated at each size. A locator that matches no element fails the check with a `ZoneNotFoundError` naming it (and the size), and nothing is sent; an element of a frame is refused.

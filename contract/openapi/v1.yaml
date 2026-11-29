@@ -472,7 +472,10 @@ components:
           type: array
           maxItems: 100
           items: { $ref: "#/components/schemas/Zone" }
-          description: The zones left out of the comparison, whatever is checked
+          description: >-
+            The zones left out of the comparison, whatever is checked. A zone to ignore is a block: an
+            element in a line of text (a number, a date, a word of a sentence) leaves the comparison with
+            the block that carries its line — the same rule as a zone drawn on the screen of Delta-QA.
         check:
           type: array
           maxItems: 100

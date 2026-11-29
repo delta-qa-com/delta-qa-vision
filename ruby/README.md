@@ -105,7 +105,7 @@ A check is taken from the top document of the page: under Selenium, Capybara wit
 
 `check(name)` sends the page as the test sees it now — the live DOM, the state of its fields, its web components and its frames, and the files it uses. Every check of a test has its own name: a name already taken is refused, and nothing is sent.
 
-A check can leave **zones** out of the comparison (`ignore:`: a clock, an advert) or compare **one zone alone** (`region:`). A zone is a CSS selector (a `String`), or a locator or an element of your framework — each framework below says which. Every element a zone designates is one zone; a zone that designates none fails the check, and nothing is sent. A zone is an element of the page itself: an element inside a frame is refused.
+A check can leave **zones** out of the comparison (`ignore:`: a clock, an advert) or compare **one zone alone** (`region:`). An element to ignore inside a line of text, such as a date in a sentence, is ignored with the block that carries its line. A zone is a CSS selector (a `String`), or a locator or an element of your framework — each framework below says which. Every element a zone designates is one zone; a zone that designates none fails the check, and nothing is sent. A zone is an element of the page itself: an element inside a frame is refused.
 
 ```ruby
 vision.check("Cart", ignore: ["#now"], region: "main")

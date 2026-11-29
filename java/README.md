@@ -110,7 +110,7 @@ A check is taken from the top document of the page: switch back out of any frame
 
 `check(name)` sends the page as the test sees it now — the live DOM, the state of its fields, its web components and its frames, and the files it uses. Every check of a test has its own name: a name already taken is refused, and nothing is sent.
 
-A check can leave **zones** out of the comparison (`CheckSettings.ignore(…)`: a clock, an advert) or compare **one zone alone** (`CheckSettings.region(…)`). A zone is a CSS selector (a `String`), a `By` or a `WebElement`. Every element a zone designates is one zone; a zone that designates none fails the check, and nothing is sent.
+A check can leave **zones** out of the comparison (`CheckSettings.ignore(…)`: a clock, an advert) or compare **one zone alone** (`CheckSettings.region(…)`). An element to ignore inside a line of text, such as a date in a sentence, is ignored with the block that carries its line. A zone is a CSS selector (a `String`), a `By` or a `WebElement`. Every element a zone designates is one zone; a zone that designates none fails the check, and nothing is sent.
 
 ```java
 vision.check("Cart", CheckSettings.ignore("#now").region(By.cssSelector("main")));
