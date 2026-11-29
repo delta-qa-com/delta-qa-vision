@@ -1,4 +1,5 @@
-# A release: the tag delta-qa-X.Y.Z, on a commit of main, publishes the six SDKs at X.Y.Z.
+# A release: the tag delta-qa-X.Y.Z, on a commit of main, publishes the six SDKs at X.Y.Z; a tag
+# delta-qa-X.Y.Z-betaN (or -alphaN, -rcN) publishes them as a prerelease.
 #
 # The tests run first (ci.yml), then the packages are built once (build.yml); nothing is published while
 # one of them fails. Each publication waits for the approval of the environment `release`, then goes to
@@ -31,8 +32,8 @@ jobs:
       - id: version
         run: |
           version="${GITHUB_REF_NAME#delta-qa-}"
-          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "The tag $GITHUB_REF_NAME is not delta-qa-X.Y.Z" >&2
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)[0-9]+)?$ ]]; then
+            echo "The tag $GITHUB_REF_NAME is not delta-qa-X.Y.Z or delta-qa-X.Y.Z-(alpha|beta|rc)N" >&2
             exit 1
           fi
           if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
@@ -75,7 +76,9 @@ jobs:
             echo "@delta-qa/vision $VERSION is already on npm"
             exit 0
           fi
-          npm publish "./delta-qa-vision-$VERSION.tgz" --access public --provenance
+          # A prerelease goes under the dist-tag beta: latest stays the last release.
+          if [[ "$VERSION" == *-* ]]; then tag=beta; else tag=latest; fi
+          npm publish "./delta-qa-vision-$VERSION.tgz" --access public --provenance --tag "$tag"
 
   pypi:
     needs: [version, build]
@@ -109,9 +112,11 @@ jobs:
         with:
           name: ruby
       - run: |
-          status="$(curl -s -o /dev/null -w '%{http_code}' "https://rubygems.org/api/v2/rubygems/delta-qa-vision/versions/$VERSION.json")"
+          # RubyGems writes a prerelease with a dot (scripts/set-version.mjs).
+          gem_version="${VERSION/-/.}"
+          status="$(curl -s -o /dev/null -w '%{http_code}' "https://rubygems.org/api/v2/rubygems/delta-qa-vision/versions/$gem_version.json")"
           if [ "$status" = "200" ]; then
-            echo "delta-qa-vision $VERSION is already on RubyGems"
+            echo "delta-qa-vision $gem_version is already on RubyGems"
             exit 0
           fi
           gem push "delta-qa-vision-$VERSION.gem"
@@ -188,7 +193,7 @@ jobs:
           JRELEASER_MAVENCENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
           JRELEASER_GITHUB_TOKEN: ${{ github.token }}
 
-  # Packagist reads the tag vX.Y.Z of the mirror delta-qa-com/delta-qa-vision-php: one commit per release.
+  # Packagist reads the tag vX.Y.Z (or vX.Y.Z-betaN) of the mirror delta-qa-com/delta-qa-vision-php: one commit per release.
   php-mirror:
     needs: [version, build]
     runs-on: ubuntu-latest

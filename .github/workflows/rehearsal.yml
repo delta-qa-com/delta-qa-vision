@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "A version, X.Y.Z: TestPyPI takes each one once"
+        description: "A version, X.Y.Z or X.Y.Z-(alpha|beta|rc)N: TestPyPI takes each one once"
         required: true
         type: string
 
@@ -24,8 +24,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: |
-          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "The version $VERSION is not X.Y.Z" >&2
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)[0-9]+)?$ ]]; then
+            echo "The version $VERSION is not X.Y.Z or X.Y.Z-(alpha|beta|rc)N" >&2
             exit 1
           fi
 
@@ -49,7 +49,9 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: js
-      - run: npm publish "./delta-qa-vision-$VERSION.tgz" --access public --dry-run
+      - run: |
+          if [[ "$VERSION" == *-* ]]; then tag=beta; else tag=latest; fi
+          npm publish "./delta-qa-vision-$VERSION.tgz" --access public --tag "$tag" --dry-run
 
   testpypi:
     needs: build
