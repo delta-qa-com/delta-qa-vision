@@ -611,9 +611,11 @@ describe("a deferred image out of the loaded area — the candidate the browser 
    * resource cited with its bytes, any other address 404, scripts off, at the size of the test. The
    * image is scrolled into view, so that the browser chooses and loads its candidate. Holds that
    * `#shown` gets its natural width there, 1: the candidate it chose was sent. A slow browser may call
-   * the image complete before it holds its bytes, so its width is awaited, not read once.
+   * the image complete before it holds its bytes, so its width is awaited, not read once. A failure
+   * says what each side held: the candidate of the live page, the tag sent, the images sent, and the
+   * candidate the page shown again asked for.
    */
-  async function expectShownFromWhatWasSent(taken: TakenPage): Promise<void> {
+  async function expectShownFromWhatWasSent(taken: TakenPage, liveCandidate: string): Promise<void> {
     const context = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 1280, height: 720 } });
     try {
       const page = await context.newPage();
@@ -631,7 +633,19 @@ describe("a deferred image out of the loaded area — the candidate the browser 
       await page.goto(taken.snapshot.url, { waitUntil: "load" });
       const shown = page.locator("#shown");
       await shown.scrollIntoViewIfNeeded();
-      await expect.poll(() => shown.evaluate((image: HTMLImageElement) => image.naturalWidth), { timeout: 10_000 }).toBe(1);
+      const width = () => shown.evaluate((image: HTMLImageElement) => image.naturalWidth);
+      try {
+        await expect.poll(width, { timeout: 10_000 }).toBe(1);
+      } catch (failure) {
+        const asked = await shown.evaluate((image: HTMLImageElement) => ({ currentSrc: image.currentSrc, complete: image.complete }));
+        const sent = taken.read.resources.map((resource) => `${resource.url} (${resource.status})`).filter((url) => url.includes("/lazy/"));
+        const tag = /<img[^>]*id="shown"[^>]*>/.exec(taken.snapshot.html)?.[0];
+        throw new Error(
+          `The image shown again is empty. Live page: ${liveCandidate}. Tag sent: ${tag}. Images sent: ${sent.join(", ")}. ` +
+            `Shown again: ${asked.currentSrc}, complete ${asked.complete}.`,
+          { cause: failure },
+        );
+      }
     } finally {
       await context.close();
     }
@@ -661,8 +675,9 @@ describe("a deferred image out of the loaded area — the candidate the browser 
     await shopPage(page, path);
 
     const taken = await takePage(playwrightDriver(page));
+    const liveCandidate = await page.locator("#shown").evaluate((image: HTMLImageElement) => `${image.currentSrc}, complete ${image.complete}`);
 
-    await expectShownFromWhatWasSent(taken);
+    await expectShownFromWhatWasSent(taken, liveCandidate);
   });
 });
 
