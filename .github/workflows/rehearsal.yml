@@ -100,7 +100,7 @@ jobs:
             echo "PUBLIC_KEY"
           } >> "$GITHUB_ENV"
       - working-directory: java
-        run: mvn -B -Prelease jreleaser:deploy -Djreleaser.dry.run=true
+        run: mvn -B -Prelease org.jreleaser:jreleaser-maven-plugin:1.27.0:deploy -Djreleaser.dry.run=true
         env:
           JRELEASER_GPG_PASSPHRASE: rehearsal
           JRELEASER_MAVENCENTRAL_USERNAME: rehearsal

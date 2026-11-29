@@ -107,7 +107,11 @@ jobs:
       - uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1
         with:
           ruby-version: "3.3"
-      - uses: rubygems/configure-rubygems-credentials@bc6dd217f8a4f919d6835fcfefd470ef821f5c44 # v1.0.0
+      # A new gem by trusted publishing names the RubyGems.org account that will own it (variable
+      # RUBYGEMS_OWNER of the environment release, the ID its Pending Trusted Publishers page shows).
+      - uses: rubygems/configure-rubygems-credentials@c6ca7f4bac0e29c9bde8eeae0a0a986b27efa05f # v2.2.0
+        with:
+          owner: ${{ vars.RUBYGEMS_OWNER }}
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: ruby
@@ -185,7 +189,8 @@ jobs:
           GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
       - if: steps.published.outputs.already == 'false'
         working-directory: java
-        run: mvn -B -Prelease jreleaser:deploy
+        # The plugin named in full: a prefix is resolved from Central's metadata, one request more to fail.
+        run: mvn -B -Prelease org.jreleaser:jreleaser-maven-plugin:1.27.0:deploy
         env:
           JRELEASER_GPG_SECRET_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
           JRELEASER_GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
