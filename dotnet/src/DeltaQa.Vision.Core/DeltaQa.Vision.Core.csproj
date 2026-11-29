@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <PackageId>DeltaQa.Vision.Core</PackageId>
+    <Version>0.0.0</Version>
+    <Authors>Delta-QA</Authors>
+    <Company>Delta-QA</Company>
+    <Copyright>Copyright 2026 LAYA CONSEIL</Copyright>
+    <PackageProjectUrl>https://delta-qa.com</PackageProjectUrl>
+    <!-- The public repository of the SDKs: the one address that names it in this package. -->
+    <RepositoryUrl>https://github.com/delta-qa-com/delta-qa-vision</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <Description>Delta-QA Vision SDK, the part every adapter shares: the settings, the results, the errors, and the steps that send a page to Delta-QA. Add DeltaQa.Vision (Selenium) or DeltaQa.Vision.Playwright to a test, never this package alone.</Description>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <RootNamespace>DeltaQa.Vision</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The capture script, as its build compiled it: embedded as it is, never copied by hand. -->
+    <EmbeddedResource Include="../../../capture/delta-qa-capture.js" LogicalName="delta-qa-capture.js" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The licence and its notice travel in the package, beside its expression. -->
+    <None Include="../../LICENSE" Pack="true" PackagePath="" />
+    <None Include="../../NOTICE" Pack="true" PackagePath="" />
+    <!-- The user README, shown by NuGet. -->
+    <None Include="../../README.md" Pack="true" PackagePath="" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The port to the browser stays internal: the adapters, released with this package, are the only ones to carry it. -->
+    <InternalsVisibleTo Include="DeltaQa.Vision" />
+    <InternalsVisibleTo Include="DeltaQa.Vision.Playwright" />
+    <InternalsVisibleTo Include="DeltaQa.Vision.Tests" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,147 @@
+{
+  "name": "@delta-qa/vision",
+  "version": "0.0.0",
+  "description": "Delta-QA Vision SDK — a test sends its pages to Delta-QA and reads the verdict",
+  "license": "Apache-2.0",
+  "homepage": "https://delta-qa.com",
+  "author": {
+    "name": "Delta-QA",
+    "email": "support@delta-qa.com",
+    "url": "https://delta-qa.com"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/delta-qa-com/delta-qa-vision.git",
+    "directory": "js"
+  },
+  "keywords": [
+    "visual-testing",
+    "visual-regression",
+    "delta-qa",
+    "playwright"
+  ],
+  "type": "module",
+  "main": "dist/cjs/index.js",
+  "module": "dist/esm/index.js",
+  "types": "dist/esm/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/esm/index.d.ts",
+        "default": "./dist/esm/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/index.d.ts",
+        "default": "./dist/cjs/index.js"
+      }
+    },
+    "./fixture": {
+      "import": {
+        "types": "./dist/esm/fixture.d.ts",
+        "default": "./dist/esm/fixture.js"
+      },
+      "require": {
+        "types": "./dist/cjs/fixture.d.ts",
+        "default": "./dist/cjs/fixture.js"
+      }
+    },
+    "./puppeteer": {
+      "import": {
+        "types": "./dist/esm/puppeteer.d.ts",
+        "default": "./dist/esm/puppeteer.js"
+      },
+      "require": {
+        "types": "./dist/cjs/puppeteer.d.ts",
+        "default": "./dist/cjs/puppeteer.js"
+      }
+    },
+    "./selenium-webdriver": {
+      "import": {
+        "types": "./dist/esm/selenium-webdriver.d.ts",
+        "default": "./dist/esm/selenium-webdriver.js"
+      },
+      "require": {
+        "types": "./dist/cjs/selenium-webdriver.d.ts",
+        "default": "./dist/cjs/selenium-webdriver.js"
+      }
+    },
+    "./webdriverio": {
+      "import": {
+        "types": "./dist/esm/webdriverio.d.ts",
+        "default": "./dist/esm/webdriverio.js"
+      },
+      "require": {
+        "types": "./dist/cjs/webdriverio.d.ts",
+        "default": "./dist/cjs/webdriverio.js"
+      }
+    },
+    "./cypress": {
+      "import": {
+        "types": "./dist/esm/cypress.d.ts",
+        "default": "./dist/esm/cypress.js"
+      },
+      "require": {
+        "types": "./dist/cjs/cypress.d.ts",
+        "default": "./dist/cjs/cypress.js"
+      }
+    },
+    "./cypress/plugin": {
+      "import": {
+        "types": "./dist/esm/cypress-plugin.d.ts",
+        "default": "./dist/esm/cypress-plugin.js"
+      },
+      "require": {
+        "types": "./dist/cjs/cypress-plugin.d.ts",
+        "default": "./dist/cjs/cypress-plugin.js"
+      }
+    },
+    "./testcafe": {
+      "import": {
+        "types": "./dist/esm/testcafe.d.ts",
+        "default": "./dist/esm/testcafe.js"
+      },
+      "require": {
+        "types": "./dist/cjs/testcafe.d.ts",
+        "default": "./dist/cjs/testcafe.js"
+      }
+    }
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "peerDependencies": {
+    "@playwright/test": "^1.63.0"
+  },
+  "peerDependenciesMeta": {
+    "@playwright/test": {
+      "optional": true
+    }
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "scripts": {
+    "page-scripts": "node scripts/copy-page-scripts.mjs",
+    "build": "node scripts/copy-page-scripts.mjs && rm -rf dist && tsc -p tsconfig.json && tsc -p tsconfig.cjs.json && node scripts/mark-cjs.mjs",
+    "test": "tsc -p tsconfig.check.json && vitest run"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.0",
+    "@types/node": "^22.0.0",
+    "@types/selenium-webdriver": "4.35.4",
+    "cypress": "16.4.0",
+    "puppeteer-core": "25.19.0",
+    "selenium-webdriver": "4.39.0",
+    "testcafe": "3.7.8",
+    "typescript": "^5.6.0",
+    "vitest": "^3.0.0",
+    "webdriverio": "10.2.0",
+    "yaml": "^2.9.1"
+  }
+}

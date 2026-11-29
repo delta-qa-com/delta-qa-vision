@@ -1,0 +1,5 @@
+src/delta_qa_vision/delta-qa-capture.js
+.venv/
+__pycache__/
+.pytest_cache/
+dist/

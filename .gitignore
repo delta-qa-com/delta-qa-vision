@@ -1,0 +1,12 @@
+.DS_Store
+.idea/
+.vscode/
+.env
+*.tgz
+coverage/
+.vs/
+*.user
+build/
+*.egg-info/
+.coverage
+.ruff_cache/

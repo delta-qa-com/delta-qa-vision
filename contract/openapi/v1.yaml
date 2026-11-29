@@ -1,0 +1,617 @@
+openapi: 3.1.0
+info:
+  title: Delta-QA Vision API
+  version: "1"
+  description: |
+    A program — a CI running visual tests — opens a launch for a Vision test, sends its pages, and
+    reads the result Delta-QA decides. Delta-QA compares each page sent with the reference of the test
+    in the same environment the way a human eye would — not pixel by pixel like a machine: it reports
+    only the differences a person can see. A test without a reference there is new (`isNew`).
+
+    This contract is frozen once published: a version accepts what is added (an endpoint, an optional
+    parameter, a field of an answer, an error code, a value of an enumeration — a client tolerates the
+    ones it does not know). Removing, renaming, making mandatory or changing a meaning is a new version.
+
+    Every request carries `Authorization: Bearer <key>`, an API key of a workspace (`dqa_…`). The
+    workspace is the key's: no address names one. Opening a launch, declaring and sending resources,
+    sending a check and closing a launch need a key whose role can edit (MAINTAINER);
+    reading the result of a launch, and the commits, needs a key of the workspace, whatever its role.
+
+    A request body declares its length (`Content-Length`). A body sent without one — with a
+    `Transfer-Encoding`, in chunks — is refused `411 LENGTH_REQUIRED` before a byte of it is read, and
+    the connection is closed.
+
+    A resource is named by its SHA-256, lowercase hexadecimal. A program declares the hashes of the
+    resources its pages cite (`POST /resources/missing`), then sends only the ones the workspace lacks
+    (`PUT /resources/{sha256}`): a suite already launched sends no resource again.
+
+    A page is sent to its launch as a check (`POST /launches/{launchId}/checks`): its HTML and the
+    hashes of the resources it cites, never their bytes.
+
+    A commit is the git commit tested — the text every launch gives (`commit`), required —, shared by
+    the launches of several machines without any creation before; a launch may give the git tag of that
+    commit too (`tag`), shown beside it, grouping nothing. Delta-QA never checks their form. The launches
+    of a commit are those whose pages carry it; only the last launch of each test in each environment
+    counts — a job relaunched under the same commit replaces its former launches —; its status is
+    calculated by Delta-QA at each reading, never stored, and a commit is never closed (`GET /commits`,
+    `GET /commits/{commit}`).
+servers:
+  - url: https://api.delta-qa.com/api/vision/v1
+security:
+  - bearer: []
+paths:
+  /commits:
+    get:
+      operationId: listCommits
+      summary: Reads the commits of the workspace, the most recent first, with their status
+      description: |
+        A page of the commits of the workspace of the key — the texts its launches gave —, each dated by
+        its first launch, the most recent first. The status of a commit is calculated from the last launch
+        of each test in each environment, in this order: RUNNING if one runs or is still open; FAILED if
+        Delta-QA could not compare one to its end; REJECTED if one has a difference judged a bug;
+        UNRESOLVED if one has a difference no one has judged, or new pages that await a judgment;
+        NEW if every one is NEW; otherwise PASSED — a launch NEW beside a launch compared counts as PASSED.
+        Nothing is written.
+      parameters:
+        - name: page
+          in: query
+          required: false
+          description: The rank of the page, from 0; the first when absent
+          schema: { type: integer, minimum: 0, maximum: 21474836, default: 0 }
+        - name: size
+          in: query
+          required: false
+          description: The commits a page holds
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        "200":
+          description: A page of the commits
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CommitPage" }
+        default: { $ref: "#/components/responses/Error" }
+  /commits/{commit}:
+    get:
+      operationId: readCommit
+      summary: Reads a commit and its launches, with their results
+      description: |
+        The launches that count in the commit — the last of each test in each environment, a launch
+        relaunched under the same commit left out —: its test, its environment, its branch and its base
+        branch, its result as `GET /launches/{launchId}` says it, and the result of each of its steps
+        compared. A commit only another workspace carries is unknown (COMMIT_NOT_FOUND). Nothing is
+        written.
+      parameters:
+        - name: commit
+          in: path
+          required: true
+          description: The text of the commit, as the launches gave it — a slash is accepted as is
+          schema: { type: string, maxLength: 200 }
+      responses:
+        "200":
+          description: The commit and its launches
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CommitDetail" }
+        default: { $ref: "#/components/responses/Error" }
+  /launches:
+    post:
+      operationId: openLaunch
+      summary: Opens a launch of a Vision test, in an environment, under a branch
+      description: |
+        The test is recognised by its application and its test key, and created at its first launch.
+        A launch is always under a commit: without one, or with an empty one, it is refused
+        (COMMIT_REQUIRED) and nothing is opened; its tag is optional, empty being none.
+        The branches are found by their name, or added at their first use; the environment is found in
+        the list of the workspace, or added. The reference is the one of the branch, else of the base
+        branch, else the one without a branch; without any, the launch is new (`isNew`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OpenLaunchRequest" }
+      responses:
+        "201":
+          description: The launch is opened; send its pages to it
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Launch" }
+        "411": { $ref: "#/components/responses/LengthRequired" }
+        default: { $ref: "#/components/responses/Error" }
+  /launches/{launchId}:
+    get:
+      operationId: readLaunch
+      summary: Reads the result of a launch, as Delta-QA decides it
+      description: |
+        After the close, read it again while `result` is RUNNING. `isNew`: the test had no reference in
+        its environment and its branch. NEW: `isNew`, and its pages have been a reference — saved by
+        `saveNewTests`, or posed as one by a person since —, even replaced by others later. PASSED: no difference, or every difference
+        judged intended. UNRESOLVED: a difference no one has judged yet — or, with `isNew`, pages that
+        await a judgment. REJECTED: a difference judged a bug. FAILED: Delta-QA could not
+        compare the launch to its end. `comparisonUrl` opens the comparison in Delta-QA, where a person
+        judges its differences. A launch of another workspace is unknown (LAUNCH_NOT_FOUND).
+      parameters:
+        - name: launchId
+          in: path
+          required: true
+          description: The launch, as `POST /launches` answered it
+          schema: { type: string }
+      responses:
+        "200":
+          description: The result of the launch
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LaunchResult" }
+        default: { $ref: "#/components/responses/Error" }
+  /launches/{launchId}/checks:
+    post:
+      operationId: addCheck
+      summary: Sends a page to a launch — a check, a step of the test
+      description: |
+        The page becomes a step of the launch, at the rank after the last check: its HTML, its engine
+        styles, and the resources it cites, each by the SHA-256 of the bytes of its response — sent
+        before (`PUT /resources/{sha256}`). Each resource belongs to this step by the address, the method
+        and the body of its request. Nothing is compared yet: the comparison comes at the close.
+        A name need not be unique: the checks pair with those of the reference by their name when every
+        name is unique in the launch and in its reference, otherwise by their rank. A resource the
+        workspace does not hold refuses the check (RESOURCE_MISSING, `params.resources` names each); a
+        closed launch receives no check (LAUNCH_CLOSED). A launch of another workspace is unknown
+        (LAUNCH_NOT_FOUND). Nothing is written for a refused check.
+
+        Its zones, when given, say what of the page is compared: the zones to ignore are left out of the comparison on both pages, whatever is checked; with
+        zones to check, only those are compared — without, the whole page is. Each zone is an element,
+        designated by the selector set the page script of Delta-QA built for it in the page; Delta-QA
+        finds it again on both pages by that set. A selector set without a CSS candidate, or refused for
+        its size or a dangerous value, refuses the check (VALIDATION_ERROR naming it).
+      parameters:
+        - name: launchId
+          in: path
+          required: true
+          description: The launch, as `POST /launches` answered it
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CheckRequest" }
+      responses:
+        "201":
+          description: The check is added to the launch
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Check" }
+        "411": { $ref: "#/components/responses/LengthRequired" }
+        default: { $ref: "#/components/responses/Error" }
+  /launches/{launchId}/close:
+    post:
+      operationId: closeLaunch
+      summary: Closes a launch — Delta-QA compares each of its checks to its reference
+      description: |
+        The launch receives no check after. Delta-QA compares each check to its reference, as a human eye
+        would, in the background: the answer does not wait for it. A check
+        pairs with a check of the reference by its name when every name is unique in the launch and in
+        its reference, otherwise by its rank; a check of the reference without counterpart is removed.
+        A new launch, without a reference, has nothing to compare. A launch already closed is
+        refused (LAUNCH_CLOSED); a launch of another workspace is unknown (LAUNCH_NOT_FOUND). A launch
+        left open without a check for a delay of the server (30 minutes by default) is closed by the
+        server and compared the same way: its close is then refused (LAUNCH_CLOSED), and its result is
+        read by `GET /launches/{launchId}`.
+      parameters:
+        - name: launchId
+          in: path
+          required: true
+          description: The launch, as `POST /launches` answered it
+          schema: { type: string }
+      responses:
+        "202":
+          description: The launch is closed; its comparison is queued
+        default: { $ref: "#/components/responses/Error" }
+  /resources/missing:
+    post:
+      operationId: declareResources
+      summary: Declares the hashes of resources, and answers those the workspace lacks
+      description: |
+        Answers the hashes declared that the workspace of the key does not hold, once each, in the
+        order declared: those to send. A hash only another workspace holds is missing — the answer
+        never says what another workspace has. Nothing is written.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DeclareResourcesRequest" }
+      responses:
+        "200":
+          description: The hashes to send
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MissingResources" }
+        "411": { $ref: "#/components/responses/LengthRequired" }
+        default: { $ref: "#/components/responses/Error" }
+  /resources/{sha256}:
+    put:
+      operationId: sendResource
+      summary: Sends a resource, its raw bytes under its hash
+      description: |
+        The server computes the SHA-256 of the bytes received and refuses them if it is not the one of
+        the address (RESOURCE_HASH_MISMATCH). A resource holds at most 31457280 bytes (30 MiB): a larger
+        one is refused (RESOURCE_TOO_LARGE, `params.maxBytes`), before it is read. A resource the
+        workspace already holds is not written again (204). Storing a resource points no address to
+        it: a check that cites it does.
+      parameters:
+        - name: sha256
+          in: path
+          required: true
+          schema: { $ref: "#/components/schemas/Sha256" }
+        - name: Content-Type
+          in: header
+          required: true
+          description: The type of the resource, as the site served it
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          "*/*":
+            schema: { type: string, format: binary, maxLength: 31457280 }
+      responses:
+        "201":
+          description: The resource is stored
+        "204":
+          description: The workspace already holds the resource; nothing is written
+        "411": { $ref: "#/components/responses/LengthRequired" }
+        default: { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+  responses:
+    LengthRequired:
+      description: |
+        The body does not declare its length: it was sent with a `Transfer-Encoding`, in chunks.
+        LENGTH_REQUIRED, before a byte of it is read; the connection is closed. Send it with its
+        `Content-Length`.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Error:
+      description: A refusal, or a failure of Delta-QA
+      headers:
+        WWW-Authenticate:
+          description: The Bearer challenge of a 401
+          schema: { type: string }
+        Retry-After:
+          description: Seconds to wait, with SERVER_STARTING
+          schema: { type: integer }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Browser:
+      type: string
+      enum: [CHROMIUM]
+    ColorScheme:
+      type: string
+      description: The theme the page is told the person prefers (prefers-color-scheme).
+      enum: [LIGHT, DARK]
+    ReferenceFrom:
+      type: string
+      description: Where the reference was found — the branch, the base branch, or without a branch.
+      enum: [BRANCH, BASE_BRANCH, UNBRANCHED]
+    Result:
+      type: string
+      description: |
+        What Delta-QA decided — RUNNING while it compares; NEW without a reference, its pages a reference
+        now; PASSED; UNRESOLVED, a difference not judged or new pages that await a judgment; REJECTED, a
+        difference judged a bug; FAILED, a technical failure.
+      enum: [RUNNING, NEW, PASSED, UNRESOLVED, REJECTED, FAILED]
+    CommitStatus:
+      type: string
+      description: |
+        The status of a commit, calculated from the last launch of each test in each environment, in this
+        order — RUNNING if one runs; FAILED, a technical failure; REJECTED, a difference judged a bug;
+        UNRESOLVED, a difference not judged; PASSED, no difference, a launch NEW beside one compared
+        included; NEW, every launch NEW.
+      enum: [RUNNING, FAILED, REJECTED, UNRESOLVED, PASSED, NEW]
+    SelectorKind:
+      type: string
+      description: |
+        How a candidate of a selector set designates its element — CSS; TEXT, the element's own text;
+        TEXT_CONTAINS, a tag holding a text; ROLE, a role and its accessible name; LABEL, the label of a
+        field; HIERARCHICAL, the structural path, the candidate of last resort.
+      enum: [CSS, TEXT, TEXT_CONTAINS, ROLE, LABEL, HIERARCHICAL]
+    SelectorSource:
+      type: string
+      description: The information of the page a candidate is drawn from.
+      enum: [TEST_ATTRIBUTE, IDENTIFIER, ACCESSIBLE_NAME, NAME_ATTRIBUTE, CLASS, TEXT, STRUCTURE]
+    ErrorCode:
+      type: string
+      enum:
+        - AUTH_REQUIRED
+        - TOKEN_EXPIRED
+        - INVALID_TOKEN
+        - API_KEY_INVALID
+        - API_KEY_REQUIRED
+        - ORIGIN_FORBIDDEN
+        - WORKSPACE_FORBIDDEN
+        - INSUFFICIENT_ROLE
+        - WORKSPACE_NOT_FOUND
+        - NOT_FOUND
+        - METHOD_NOT_ALLOWED
+        - UNSUPPORTED_MEDIA_TYPE
+        - VALIDATION_ERROR
+        - SERVER_STARTING
+        - INTERNAL_ERROR
+        - RESOURCE_TOO_LARGE
+        - RESOURCE_HASH_MISMATCH
+        - LAUNCH_NOT_FOUND
+        - LAUNCH_CLOSED
+        - RESOURCE_MISSING
+        - COMMIT_NOT_FOUND
+        - LENGTH_REQUIRED
+        - COMMIT_REQUIRED
+    Error:
+      type: object
+      required: [code, message, params, ticket]
+      properties:
+        code: { $ref: "#/components/schemas/ErrorCode" }
+        message: { type: string, description: "What the code means, in a sentence" }
+        params:
+          type: object
+          description: What the refusal names — a field, an identifier, a state
+          additionalProperties: true
+        ticket: { type: string, description: "This occurrence, to quote to the support" }
+    Environment:
+      type: object
+      additionalProperties: false
+      description: The environment of the pages, given entire.
+      required: [browser, width, height, language, timezone, colorScheme]
+      properties:
+        browser: { $ref: "#/components/schemas/Browser" }
+        width: { type: integer, minimum: 1, maximum: 32767, description: "The width of the viewport, in CSS points" }
+        height: { type: integer, minimum: 1, maximum: 32767, description: "The height of the viewport, in CSS points" }
+        language: { type: string, description: "The BCP 47 language of the test's browser (navigator.language)" }
+        timezone: { type: string, description: "The IANA time zone of the test's browser" }
+        colorScheme: { $ref: "#/components/schemas/ColorScheme" }
+    OpenLaunchRequest:
+      type: object
+      additionalProperties: false
+      required: [testKey, testName, environment, commit, saveNewTests]
+      properties:
+        appName: { type: string, maxLength: 500, description: "The application of the test; with testKey, what recognises it" }
+        testKey: { type: string, maxLength: 500, description: What recognises the test in the workspace }
+        testName: { type: string, maxLength: 500, description: The name a test created by this launch takes }
+        environment: { $ref: "#/components/schemas/Environment" }
+        commit: { type: string, maxLength: 200, description: "The git commit tested, its hash as the CI gives it; absent or empty is refused (COMMIT_REQUIRED)" }
+        tag: { type: string, maxLength: 200, description: "The git tag of the commit tested, if it has one; empty is none" }
+        branch: { type: string, maxLength: 500, description: The branch the launch is filed under }
+        baseBranch: { type: string, maxLength: 500, description: The branch it falls back on when its own has no reference }
+        saveNewTests: { type: boolean, description: Whether the pages of a new launch become the reference }
+    ComparedTo:
+      type: object
+      required: [from]
+      properties:
+        from: { $ref: "#/components/schemas/ReferenceFrom" }
+        branch: { type: string, description: The branch it is the reference of — absent for the reference without a branch }
+    Launch:
+      type: object
+      required: [launchId, isNew]
+      properties:
+        launchId: { type: string }
+        comparedTo: { $ref: "#/components/schemas/ComparedTo" }
+        isNew: { type: boolean, description: "No reference to compare to: a new launch" }
+    LaunchResult:
+      type: object
+      required: [launchId, result, isNew, comparisonUrl]
+      properties:
+        launchId: { type: string }
+        result: { $ref: "#/components/schemas/Result" }
+        isNew: { type: boolean, description: "No reference to compare to: a new launch — UNRESOLVED with it awaits a judgment" }
+        comparisonUrl: { type: string, format: uri, description: The comparison of the launch in Delta-QA }
+    Sha256:
+      type: string
+      description: The SHA-256 of the bytes of a resource, lowercase hexadecimal
+      pattern: "^[0-9a-f]{64}$"
+    DeclareResourcesRequest:
+      type: object
+      additionalProperties: false
+      required: [sha256]
+      properties:
+        sha256:
+          type: array
+          maxItems: 10000
+          items: { $ref: "#/components/schemas/Sha256" }
+          description: The hashes of the resources the pages will cite
+    MissingResources:
+      type: object
+      required: [sha256]
+      properties:
+        sha256:
+          type: array
+          items: { $ref: "#/components/schemas/Sha256" }
+          description: The hashes the workspace lacks, in the order declared — the resources to send
+    CitedResource:
+      type: object
+      additionalProperties: false
+      description: A resource a check cites — the request the page made, and its response.
+      required: [url, method, requestBodyHash, status, sha256]
+      properties:
+        url: { type: string, description: The address requested }
+        method: { type: string, description: "The method of the request (GET, POST…)" }
+        requestBodyHash:
+          type: string
+          pattern: "^([0-9a-f]{64})?$"
+          description: The SHA-256 of the body of the request, lowercase hexadecimal; empty without a body
+        status: { type: integer, minimum: 100, maximum: 599, description: The HTTP status of the response }
+        contentType:
+          type: string
+          description: >-
+            The type of the response; omitted when neither the site nor the browser gave one — the server
+            then takes the one the extension of the address gives
+        sha256: { $ref: "#/components/schemas/Sha256" }
+    CheckRequest:
+      type: object
+      additionalProperties: false
+      required: [url, html, engineStyles, resources]
+      properties:
+        name: { type: string, maxLength: 500, description: "The name of the check, unique in its launch: what pairs it with its reference" }
+        url: { type: string, description: The address of the page }
+        title: { type: string, description: The title of the page }
+        html: { type: string, description: "The HTML of the page, as the page script serialised it" }
+        engineStyles: { type: string, description: The style rules the engine applies outside the HTML; empty without any }
+        resources:
+          type: array
+          maxItems: 10000
+          items: { $ref: "#/components/schemas/CitedResource" }
+          description: The resources the page cites
+        zones: { $ref: "#/components/schemas/Zones" }
+    Zones:
+      type: object
+      additionalProperties: false
+      description: The zones of a check. Absent, the whole page is compared.
+      properties:
+        ignore:
+          type: array
+          maxItems: 100
+          items: { $ref: "#/components/schemas/Zone" }
+          description: The zones left out of the comparison, whatever is checked
+        check:
+          type: array
+          maxItems: 100
+          items: { $ref: "#/components/schemas/Zone" }
+          description: The only zones compared; absent or empty, the whole page is
+    Zone:
+      type: object
+      additionalProperties: false
+      description: One element of the page.
+      required: [selectorSet]
+      properties:
+        selectorSet: { $ref: "#/components/schemas/SelectorSet" }
+    SelectorSet:
+      type: object
+      additionalProperties: false
+      description: |
+        The selector set of an element, as the capture script of Delta-QA builds it in the page
+        (every Vision SDK carries it): its candidates, each verified in
+        the page, and the properties that recognise the element once no candidate resolves.
+      required: [selectors, properties, textTruncated]
+      properties:
+        selectors:
+          type: array
+          minItems: 1
+          maxItems: 16
+          items: { $ref: "#/components/schemas/Selector" }
+          description: The candidates, the most reliable first; one of them CSS or HIERARCHICAL
+        properties: { $ref: "#/components/schemas/TargetProperties" }
+        textTruncated: { type: boolean, description: Whether the text of the element was cut short }
+    Selector:
+      type: object
+      additionalProperties: false
+      description: A candidate of a selector set.
+      required: [kind, value, ambiguous, source]
+      properties:
+        kind: { $ref: "#/components/schemas/SelectorKind" }
+        value: { type: string, minLength: 1, maxLength: 1000, description: The selector }
+        ambiguous: { type: boolean, description: Whether it designates other elements too }
+        source: { $ref: "#/components/schemas/SelectorSource" }
+    TargetProperties:
+      type: object
+      additionalProperties: false
+      description: What recognises an element once no candidate resolves; a text the element does not have is empty.
+      required: [tagName, visibleText, accessibleName, name, id, type, ariaLabel, alt, href, attributes, neighborTexts, absoluteXPath, idRelativeXPath, bounds]
+      properties:
+        tagName: { type: string, description: "The tag, in lowercase" }
+        visibleText: { type: string, description: The text it shows }
+        accessibleName: { type: string, description: Its accessible name }
+        name: { type: string, description: Its name attribute }
+        id: { type: string, description: Its identifier }
+        type: { type: string, description: Its type attribute }
+        ariaLabel: { type: string, description: Its aria-label }
+        alt: { type: string, description: Its alt }
+        href: { type: string, description: Its href }
+        attributes:
+          type: object
+          additionalProperties: { type: string }
+          maxProperties: 64
+          description: Its attributes, each value cut short
+        neighborTexts: { type: string, description: The texts around it }
+        absoluteXPath: { type: string, description: Its path from the root }
+        idRelativeXPath: { type: string, description: Its path from the nearest ancestor with an identifier; empty without one }
+        bounds: { $ref: "#/components/schemas/Bounds" }
+    Bounds:
+      type: object
+      additionalProperties: false
+      description: The box of an element in the coordinates of the document, in CSS points.
+      required: [x, y, width, height]
+      properties:
+        x: { type: number }
+        y: { type: number }
+        width: { type: number }
+        height: { type: number }
+    Check:
+      type: object
+      required: [step]
+      properties:
+        step: { type: integer, minimum: 1, description: "The rank of the check in its launch, from 1" }
+    Commit:
+      type: object
+      required: [commit, tags, firstScanAt, status]
+      properties:
+        commit: { type: string, description: "The text of the commit, as the launches gave it" }
+        tags:
+          type: array
+          items: { type: string }
+          description: The git tags of the launches that count in it, each once, in the order of their launches — empty without a tag
+        firstScanAt: { type: string, format: date-time, description: When its first launch was opened }
+        status: { $ref: "#/components/schemas/CommitStatus" }
+    CommitPage:
+      type: object
+      required: [content, page, size, totalElements, totalPages, first, last]
+      properties:
+        content:
+          type: array
+          items: { $ref: "#/components/schemas/Commit" }
+          description: The commits of the page, the most recent first
+        page: { type: integer, minimum: 0, description: "The rank of the page, from 0" }
+        size: { type: integer, minimum: 1, description: The commits a page holds at most }
+        totalElements: { type: integer, minimum: 0, description: The commits of the workspace }
+        totalPages: { type: integer, minimum: 0, description: The number of pages }
+        first: { type: boolean, description: Whether it is the first page }
+        last: { type: boolean, description: Whether it is the last page }
+    Step:
+      type: object
+      required: [step, result]
+      properties:
+        step: { type: integer, minimum: 0, description: The rank of the step in its launch }
+        result: { $ref: "#/components/schemas/Result" }
+    CommitLaunch:
+      type: object
+      required: [launchId, testKey, testName, environment, result, isNew, comparisonUrl, steps]
+      properties:
+        launchId: { type: string }
+        appName: { type: string, description: The application of the test — absent without one }
+        testKey: { type: string, description: "What recognises the test, with its application" }
+        testName: { type: string, description: The name of the test }
+        environment: { $ref: "#/components/schemas/Environment" }
+        branch: { type: string, description: The branch the launch is filed under — absent without one }
+        baseBranch: { type: string, description: The branch it falls back on — absent without one }
+        result: { $ref: "#/components/schemas/Result" }
+        isNew: { type: boolean, description: "No reference to compare to: a new launch" }
+        comparisonUrl: { type: string, format: uri, description: The comparison of the launch in Delta-QA }
+        steps:
+          type: array
+          items: { $ref: "#/components/schemas/Step" }
+          description: Its steps compared, in their order — none before the comparison, nor for NEW
+    CommitDetail:
+      type: object
+      required: [commit, tags, firstScanAt, status, launches]
+      properties:
+        commit: { type: string, description: The text of the commit }
+        tags:
+          type: array
+          items: { type: string }
+          description: The git tags of the launches that count in it, each once, in the order of their launches — empty without a tag
+        firstScanAt: { type: string, format: date-time, description: When its first launch was opened }
+        status: { $ref: "#/components/schemas/CommitStatus" }
+        launches:
+          type: array
+          items: { $ref: "#/components/schemas/CommitLaunch" }
+          description: The launches that count in it — the last of each test in each environment —, in the order they were opened

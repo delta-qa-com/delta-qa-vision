@@ -1,0 +1,14 @@
+source "https://rubygems.org"
+
+gemspec
+
+# The frameworks the tests drive the browser with: each is the test's own, never a dependency of the gem.
+group :test do
+  gem "capybara", "3.40.0"
+  gem "cuprite", "0.21"
+  gem "ferrum", "0.21.0"
+  gem "minitest", "6.1.0"
+  gem "playwright-ruby-client", "1.65.1"
+  gem "selenium-webdriver", "4.54.0"
+  gem "watir", "7.3.0"
+end

@@ -1,0 +1,4 @@
+lib/delta_qa/vision/delta-qa-capture.js
+vendor/
+.bundle/
+*.gem

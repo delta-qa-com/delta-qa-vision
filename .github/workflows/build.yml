@@ -1,0 +1,145 @@
+# The packages of a release, built once and kept as artifacts: release.yml publishes them, rehearsal.yml
+# checks them. Each manifest gets the version of the release here (scripts/set-version.mjs): in git, it
+# stays at 0.0.0.
+name: build
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: The version of the release, X.Y.Z
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  VERSION: ${{ inputs.version }}
+
+jobs:
+  js:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "24"
+      - run: node scripts/set-version.mjs "$VERSION"
+      - working-directory: js
+        run: |
+          npm ci
+          npm run build
+          mkdir -p ../out
+          npm pack --pack-destination ../out
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: js
+          path: out/*.tgz
+          if-no-files-found: error
+
+  java:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - run: node scripts/set-version.mjs "$VERSION"
+      # The jar, its sources and its javadoc in target/staging-deploy: JReleaser signs and sends them.
+      - working-directory: java
+        run: mvn -B -Prelease -DskipTests deploy
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: java
+          path: java/target/staging-deploy
+          if-no-files-found: error
+
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - run: node scripts/set-version.mjs "$VERSION"
+      - working-directory: python
+        run: |
+          python3 scripts/copy_capture.py
+          uv build --out-dir ../out
+          uvx twine check --strict ../out/*
+          # The capture script travels in the wheel, or the package cannot capture.
+          python3 -m zipfile -l ../out/*.whl | grep -q "delta_qa_vision/delta-qa-capture.js"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: python
+          path: out/*
+          if-no-files-found: error
+
+  ruby:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1
+        with:
+          ruby-version: "3.3"
+      - run: node scripts/set-version.mjs "$VERSION"
+      - working-directory: ruby
+        run: |
+          ruby scripts/copy_capture.rb
+          mkdir -p ../out
+          gem build delta-qa-vision.gemspec --output "../out/delta-qa-vision-$VERSION.gem"
+          # The capture script travels in the gem, or the gem cannot capture.
+          tar -xOf "../out/delta-qa-vision-$VERSION.gem" data.tar.gz | tar -tz | grep -q "lib/delta_qa/vision/delta-qa-capture.js"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ruby
+          path: out/*.gem
+          if-no-files-found: error
+
+  dotnet:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        with:
+          dotnet-version: "11.0.x"
+      - run: node scripts/set-version.mjs "$VERSION"
+      - working-directory: dotnet
+        run: |
+          for project in DeltaQa.Vision.Core DeltaQa.Vision DeltaQa.Vision.Playwright; do
+            dotnet pack "src/$project/$project.csproj" -c Release -o ../out
+          done
+          test "$(find ../out -name '*.nupkg' | wc -l)" -eq 3
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: dotnet
+          path: out/*.nupkg
+          if-no-files-found: error
+
+  php:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: "8.3"
+          tools: composer
+      - run: scripts/php-mirror.sh out/php-mirror
+      - run: composer validate --strict --no-check-lock -d out/php-mirror
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: php
+          path: out/php-mirror
+          if-no-files-found: error

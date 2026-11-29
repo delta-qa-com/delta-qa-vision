@@ -1,0 +1,41 @@
+[build-system]
+requires = ["hatchling==1.27.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "delta-qa-vision"
+version = "0.0.0"
+description = "Delta-QA Vision SDK: a Selenium or Playwright test sends its pages to Delta-QA and reads the verdict"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [{ name = "Delta-QA", email = "support@delta-qa.com" }]
+requires-python = ">=3.10"
+dependencies = []
+
+[project.urls]
+Homepage = "https://delta-qa.com"
+# The public repository of the SDKs: the one address that names it in this package.
+Repository = "https://github.com/delta-qa-com/delta-qa-vision"
+
+[project.optional-dependencies]
+# Selenium is the test's own: the version of the client decides.
+selenium = ["selenium>=4.10"]
+# Playwright is the test's own too: its sync API.
+playwright = ["playwright>=1.40"]
+
+[dependency-groups]
+test = ["selenium==4.39.0", "playwright==1.65.2", "pytest==8.4.2", "pyyaml==6.0.3"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/delta_qa_vision"]
+# The capture script, copied by scripts/copy_capture.py, travels in the wheel.
+artifacts = ["src/delta_qa_vision/delta-qa-capture.js"]
+
+# The script is ignored by git: the sdist names it too, or the wheel built from it would lack it.
+[tool.hatch.build.targets.sdist]
+artifacts = ["src/delta_qa_vision/delta-qa-capture.js"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

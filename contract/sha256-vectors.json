@@ -1,0 +1,25 @@
+{
+  "description": "The SHA-256 of a resource, held to the same vectors on the server, which recomputes the hash of a resource sent, and in every SDK: the bytes in base64, their hash in lowercase hexadecimal.",
+  "vectors": [
+    {
+      "name": "empty",
+      "base64": "",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "abc, the FIPS 180-2 vector",
+      "base64": "YWJj",
+      "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    },
+    {
+      "name": "every byte from 0x00 to 0xff, not valid UTF-8",
+      "base64": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+P0BBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWltcXV5fYGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHl6e3x9fn+AgYKDhIWGh4iJiouMjY6PkJGSk5SVlpeYmZqbnJ2en6ChoqOkpaanqKmqq6ytrq+wsbKztLW2t7i5uru8vb6/wMHCw8TFxsfIycrLzM3Oz9DR0tPU1dbX2Nna29zd3t/g4eLj5OXm5+jp6uvs7e7v8PHy8/T19vf4+fr7/P3+/w==",
+      "sha256": "40aff2e9d2d8922e47afd4648e6967497158785fbd1da870e7110266bf944880"
+    },
+    {
+      "name": "UTF-8 text with accents and an emoji",
+      "base64": "UHJpeCA6IDQyIOKCrCDigJQgw6nwn5iACg==",
+      "sha256": "88df76b4b1d3822e30f8beeb4e972df65672d557f88ed4ef8fd9133de41f8d20"
+    }
+  ]
+}

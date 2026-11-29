@@ -1,0 +1,44 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <PackageId>DeltaQa.Vision</PackageId>
+    <Version>0.0.0</Version>
+    <Authors>Delta-QA</Authors>
+    <Company>Delta-QA</Company>
+    <Copyright>Copyright 2026 LAYA CONSEIL</Copyright>
+    <PackageProjectUrl>https://delta-qa.com</PackageProjectUrl>
+    <!-- The public repository of the SDKs: the one address that names it in this package. -->
+    <RepositoryUrl>https://github.com/delta-qa-com/delta-qa-vision</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <Description>Delta-QA Vision SDK: a Selenium test sends its pages to Delta-QA and reads the verdict</Description>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <RootNamespace>DeltaQa.Vision</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The test's own Selenium decides; 4.44.0 is the first whose assembly is Selenium.WebDriver, the name this one is bound to. -->
+    <PackageReference Include="Selenium.WebDriver" Version="[4.44.0,5.0.0)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../DeltaQa.Vision.Core/DeltaQa.Vision.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The licence and its notice travel in the package, beside its expression. -->
+    <None Include="../../LICENSE" Pack="true" PackagePath="" />
+    <None Include="../../NOTICE" Pack="true" PackagePath="" />
+    <!-- The user README, shown by NuGet. -->
+    <None Include="../../README.md" Pack="true" PackagePath="" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="DeltaQa.Vision.Tests" />
+  </ItemGroup>
+
+</Project>
