@@ -610,10 +610,10 @@ describe("a deferred image out of the loaded area — the candidate the browser 
    * The page shown again from what the check sent, and nothing else: its HTML at its address, each
    * resource cited with its bytes, any other address 404, scripts off, at the size of the test. The
    * image is scrolled into view, so that the browser chooses and loads its candidate. Holds that
-   * `#shown` gets its natural width there, 1: the candidate it chose was sent. A slow browser may call
-   * the image complete before it holds its bytes, so its width is awaited, not read once. A failure
-   * says what each side held: the candidate of the live page, the tag sent, the images sent, and the
-   * candidate the page shown again asked for.
+   * `#shown` decodes there: the candidate it chose was sent. Its natural width says nothing of it: a
+   * candidate of 1280w in a slot of 1024 pixels gives a one-pixel image the width 0.8, read as 0. A
+   * failure says what each side held: the candidate of the live page, the tag sent, the images sent,
+   * and the candidate the page shown again asked for.
    */
   async function expectShownFromWhatWasSent(taken: TakenPage, liveCandidate: string): Promise<void> {
     const context = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 1280, height: 720 } });
@@ -633,9 +633,9 @@ describe("a deferred image out of the loaded area — the candidate the browser 
       await page.goto(taken.snapshot.url, { waitUntil: "load" });
       const shown = page.locator("#shown");
       await shown.scrollIntoViewIfNeeded();
-      const width = () => shown.evaluate((image: HTMLImageElement) => image.naturalWidth);
       try {
-        await expect.poll(width, { timeout: 10_000 }).toBe(1);
+        // decode() settles once the image is loaded: it resolves when its bytes are an image, rejects when broken.
+        expect(await shown.evaluate((image: HTMLImageElement) => image.decode().then(() => true, () => false))).toBe(true);
       } catch (failure) {
         const asked = await shown.evaluate((image: HTMLImageElement) => ({ currentSrc: image.currentSrc, complete: image.complete }));
         const sent = taken.read.resources.map((resource) => `${resource.url} (${resource.status}, ${resource.bytes.length} bytes)`).filter((url) => url.includes("/lazy/"));
