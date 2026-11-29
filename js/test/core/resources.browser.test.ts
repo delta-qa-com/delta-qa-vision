@@ -609,10 +609,11 @@ describe("a deferred image out of the loaded area — the candidate the browser 
   /**
    * The page shown again from what the check sent, and nothing else: its HTML at its address, each
    * resource cited with its bytes, any other address 404, scripts off, at the size of the test. The
-   * image is scrolled into view, so that the browser chooses and loads its candidate. Returns the
-   * natural width of `#shown` there: 1 when the candidate it chose was sent, 0 when it was not.
+   * image is scrolled into view, so that the browser chooses and loads its candidate. Holds that
+   * `#shown` gets its natural width there, 1: the candidate it chose was sent. A slow browser may call
+   * the image complete before it holds its bytes, so its width is awaited, not read once.
    */
-  async function shownFromWhatWasSent(taken: TakenPage): Promise<number> {
+  async function expectShownFromWhatWasSent(taken: TakenPage): Promise<void> {
     const context = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 1280, height: 720 } });
     try {
       const page = await context.newPage();
@@ -630,8 +631,7 @@ describe("a deferred image out of the loaded area — the candidate the browser 
       await page.goto(taken.snapshot.url, { waitUntil: "load" });
       const shown = page.locator("#shown");
       await shown.scrollIntoViewIfNeeded();
-      await expect.poll(() => shown.evaluate((image: HTMLImageElement) => image.complete)).toBe(true);
-      return await shown.evaluate((image: HTMLImageElement) => image.naturalWidth);
+      await expect.poll(() => shown.evaluate((image: HTMLImageElement) => image.naturalWidth), { timeout: 10_000 }).toBe(1);
     } finally {
       await context.close();
     }
@@ -662,7 +662,7 @@ describe("a deferred image out of the loaded area — the candidate the browser 
 
     const taken = await takePage(playwrightDriver(page));
 
-    expect(await shownFromWhatWasSent(taken)).toBe(1);
+    await expectShownFromWhatWasSent(taken);
   });
 });
 
