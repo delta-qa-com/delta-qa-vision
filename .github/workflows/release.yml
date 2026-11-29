@@ -229,7 +229,10 @@ jobs:
           git config user.name "Delta-QA"
           git config user.email "support@delta-qa.com"
           git add -A
-          git commit -m "Delta-QA Vision $VERSION"
+          # A release whose PHP SDK did not change tags the commit already there.
+          if ! git diff --cached --quiet; then
+            git commit -m "Delta-QA Vision $VERSION"
+          fi
           git tag "v$VERSION"
           git push origin HEAD:main "v$VERSION"
         env:
