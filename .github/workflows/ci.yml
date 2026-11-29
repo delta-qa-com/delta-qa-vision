@@ -54,6 +54,9 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          # Maven Central refuses a runner that asks too much (429): the repository is kept between runs. Only
+          # here, a job that publishes nothing: the jobs that build or publish a release resolve without it.
+          cache: maven
       - run: mvn -B verify
 
   python:
