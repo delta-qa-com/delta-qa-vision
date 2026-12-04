@@ -17,6 +17,11 @@ export interface SiteFile {
   heldOpenUntil?: Promise<unknown>;
   /** Sends the body, then bytes without end until the client goes away, as a file larger than any limit. */
   endless?: boolean;
+  /**
+   * Runs before the answer, given the rank of this request of the path (1 for the first): the body, its
+   * type, status and headers wait for it — no other option of the file applies.
+   */
+  before?: (rank: number) => Promise<unknown>;
 }
 
 /** A request the site received. */
@@ -54,6 +59,14 @@ export async function startSite(): Promise<LocalSite> {
     const file = files.get(path);
     if (file === undefined) {
       response.writeHead(404, { "Content-Type": "text/plain" }).end("Not a page of this site");
+      return;
+    }
+    if (file.before !== undefined) {
+      const rank = requests.filter((asked) => asked.path === path).length;
+      void file.before(rank).then(
+        () => response.writeHead(file.status ?? 200, { ...(file.type === undefined ? {} : { "Content-Type": file.type }), ...file.headers }).end(file.body),
+        (error: unknown) => response.destroy(error as Error),
+      );
       return;
     }
     if (file.needsCookie !== undefined && !(request.headers.cookie ?? "").split("; ").includes(file.needsCookie)) {

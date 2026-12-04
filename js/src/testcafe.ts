@@ -6,7 +6,7 @@
  *
  * @example
  * test("Cart", async (t) => {
- *   const vision = await open(t, { id: "cart", name: "Cart", commit: process.env.GITHUB_SHA!, tag: null, branch: null, baseBranch: null });
+ *   const vision = await open(t, { id: "cart", name: "Cart", commit: process.env.GITHUB_SHA!, tag: null, branch: process.env.GITHUB_HEAD_REF || process.env.GITHUB_REF_NAME!, baseBranch: null });
  *   await vision.check("Cart", { ignore: ["time"] });
  *   await vision.close(); // throws when a difference awaits a judgment
  * });
@@ -47,6 +47,8 @@ export {
   DeltaQaConfigurationError,
   DeltaQaUnreachableError,
   LaunchResultTimeoutError,
+  LaunchResultUnreadableError,
+  PageNavigatedError,
   ResourceTooLargeError,
   ResourceUnreadableError,
   UnsupportedBrowserError,

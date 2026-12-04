@@ -70,15 +70,15 @@ async function newPage(viewport = { width: 1280, height: 720 }): Promise<Page> {
 const calls = (local: LocalDeltaQa) =>
   local.gate.received.map((request) => `${request.method} ${request.path.replace("/api/vision/v1", "").replace(/\/resources\/[0-9a-f]{64}$/, "/resources/{sha256}")}`);
 
-/** What a Vision test gives when the commit has no tag and the run no branch: `null`, written. */
-const RUN = { commit: "a1b2c3d", tag: null, branch: null, baseBranch: null } as const;
+/** What a Vision test gives when the commit has no tag and the run no base branch: `null`, written. */
+const RUN = { commit: "a1b2c3d", tag: null, branch: "main", baseBranch: null } as const;
 
 describe("a Vision test, opened, checked, closed", () => {
   it("passes on PASSED: recognised by (app, id), its name only shown, the check sent before the close", async () => {
     const local = await deltaQaDeciding(() => ({ result: "PASSED", isNew: false }));
     const page = await newPage();
 
-    const vision = await open(page, { id: "checkout", name: "Checkout", app: "Shop", commit: "a1b2c3d", tag: null, branch: null, baseBranch: null });
+    const vision = await open(page, { id: "checkout", name: "Checkout", app: "Shop", commit: "a1b2c3d", tag: null, branch: "main", baseBranch: null });
     await page.goto(`${site.url}/cart`);
     const check = await vision.check("Cart");
 
@@ -99,7 +99,7 @@ describe("a Vision test, opened, checked, closed", () => {
       testKey: "checkout",
       testName: "Checkout",
       commit: "a1b2c3d",
-      saveNewTests: true,
+      branch: "main",
       environment: { browser: "CHROMIUM", width: 1280, height: 720, language: "en-US", timezone: expect.any(String), colorScheme: "LIGHT" },
     });
     expect(local.launches[0]?.checks.map((one) => one.name)).toEqual(["Cart"]);
@@ -124,14 +124,13 @@ describe("a Vision test, opened, checked, closed", () => {
 
   it.each<Decision>([
     { result: "UNRESOLVED", isNew: false },
-    { result: "UNRESOLVED", isNew: true },
     { result: "REJECTED", isNew: false },
     { result: "FAILED", isNew: false },
   ])("fails the test on $result (isNew $isNew), the message giving the link of the commit — never the key", async (decision) => {
     await deltaQaDeciding(() => decision);
     const page = await newPage();
     await page.goto(`${site.url}/cart`);
-    const vision = await open(page, { id: "checkout", name: "Checkout", commit: "release/2.3", tag: null, branch: null, baseBranch: null });
+    const vision = await open(page, { id: "checkout", name: "Checkout", commit: "release/2.3", tag: null, branch: "main", baseBranch: null });
     await vision.check("Cart");
 
     const failure = await vision.close().then(
@@ -147,7 +146,7 @@ describe("a Vision test, opened, checked, closed", () => {
     expect((failure as VisionTestFailedError).results.commitUrl).toBe(`${APP_URL}/ci/commit/release%2F2.3`);
   });
 
-  it("sends the tag, the branch and the base branch given, none of those written null, and never a base branch equal to the branch", async () => {
+  it("sends the branch, the tag and the base branch given, neither of the last two written null, and never a base branch equal to the branch", async () => {
     const local = await deltaQaDeciding(() => ({ result: "PASSED", isNew: false }));
     const page = await newPage();
 
@@ -156,8 +155,8 @@ describe("a Vision test, opened, checked, closed", () => {
     await (await open(page, { id: "c", name: "C", commit: "a1b2c3d", tag: null, branch: "main", baseBranch: "main" })).close();
 
     const [a, b, c] = local.launches.map((launch) => launch.request);
-    expect(a).toMatchObject({ commit: "a1b2c3d" });
-    for (const absent of ["tag", "branch", "baseBranch", "appName"]) {
+    expect(a).toMatchObject({ commit: "a1b2c3d", branch: "main" });
+    for (const absent of ["tag", "baseBranch", "appName"]) {
       expect(a).not.toHaveProperty(absent);
     }
     expect(b).toMatchObject({ commit: "a1b2c3d", tag: "v2.3", branch: "feature/cart", baseBranch: "main" });
@@ -174,7 +173,7 @@ describe("closing twice", () => {
   ])("gives the same verdict on $result, without an error of its own nor a second call to Delta-QA — awaited or side by side", async (decision) => {
     const local = await deltaQaDeciding(() => decision);
     const page = await newPage();
-    const vision = await open(page, { id: "checkout", name: "Checkout", commit: "c0ffee", tag: null, branch: null, baseBranch: null });
+    const vision = await open(page, { id: "checkout", name: "Checkout", commit: "c0ffee", tag: null, branch: "main", baseBranch: null });
     const verdict = (promise: Promise<unknown>) => promise.then((results) => ({ results }), (error: unknown) => ({ error }));
 
     const [first, beside] = await Promise.all([verdict(vision.close()), verdict(vision.close())]);
@@ -197,7 +196,7 @@ describe("a Vision test the server closed, left without a check for its delay", 
   it("close() reads the verdict of each size instead of throwing LAUNCH_CLOSED", async () => {
     const local = await deltaQaDeciding(() => ({ result: "UNRESOLVED", isNew: false }));
     const page = await newPage();
-    const vision = await open(page, { id: "checkout", name: "Checkout", commit: "c0ffee", tag: null, branch: null, baseBranch: null, sizes: [{ width: 800, height: 600 }, { width: 375, height: 667 }] });
+    const vision = await open(page, { id: "checkout", name: "Checkout", commit: "c0ffee", tag: null, branch: "main", baseBranch: null, sizes: [{ width: 800, height: 600 }, { width: 375, height: 667 }] });
     await page.goto(`${site.url}/cart`);
     await vision.check("Cart");
     local.closeIdleLaunches();
@@ -259,7 +258,7 @@ describe("a check, in several sizes", () => {
     await deltaQaDeciding((request) => ({ result: request.environment.width === 375 ? "UNRESOLVED" : "PASSED", isNew: false }));
     const page = await newPage();
     await page.goto(`${site.url}/cart`);
-    const vision = await open(page, { id: "checkout", name: "Checkout", commit: "c0ffee", tag: null, branch: null, baseBranch: null, sizes: [{ width: 1024, height: 700 }, { width: 375, height: 667 }] });
+    const vision = await open(page, { id: "checkout", name: "Checkout", commit: "c0ffee", tag: null, branch: "main", baseBranch: null, sizes: [{ width: 1024, height: 700 }, { width: 375, height: 667 }] });
     await vision.check("Cart");
 
     await expect(vision.close()).rejects.toThrow(`the Vision test "Checkout" did not pass — 375×667: UNRESOLVED. Judge it in Delta-QA: ${APP_URL}/ci/commit/c0ffee`);
@@ -315,14 +314,18 @@ describe("the settings of open, at run time", () => {
   });
 
   it.each<[string, Record<string, unknown>, string]>([
-    ["a commit left out", { tag: null, branch: null, baseBranch: null }, "The setting commit of a Vision test is required, a text that is not empty — the git commit tested, e.g. process.env.GITHUB_SHA; got nothing (left out, or a variable of the CI not set)"],
-    ["a commit null", { commit: null, tag: null, branch: null, baseBranch: null }, "The setting commit of a Vision test is required, a text that is not empty — the git commit tested, e.g. process.env.GITHUB_SHA; got null"],
-    ["an empty commit", { commit: "", tag: null, branch: null, baseBranch: null }, "got an empty text (write null when there is none)"],
-    ["a tag left out", { commit: "a1", branch: null, baseBranch: null }, "The setting tag of a Vision test is required, a text that is not empty or null when there is none; got nothing (left out, or a variable of the CI not set)"],
-    ["an empty branch", { commit: "a1", tag: null, branch: "", baseBranch: null }, "The setting branch of a Vision test is required, a text that is not empty or null when there is none; got an empty text (write null when there is none)"],
-    ["a base branch left out", { commit: "a1", tag: null, branch: null }, "The setting baseBranch of a Vision test is required, a text that is not empty or null when there is none; got nothing"],
-    ["a branch that is no text", { commit: "a1", tag: null, branch: 42, baseBranch: null }, "The setting branch of a Vision test is required, a text that is not empty or null when there is none; got a number"],
-  ])("refuses %s, naming it, before any launch — only null, written, says a value does not exist", async (_what, run, message) => {
+    ["a commit left out", { tag: null, branch: "main", baseBranch: null }, "The setting commit of a Vision test is required, a text that is not empty — the git commit tested, e.g. process.env.GITHUB_SHA; got nothing (left out, or a variable of the CI not set)"],
+    ["a commit null", { commit: null, tag: null, branch: "main", baseBranch: null }, "The setting commit of a Vision test is required, a text that is not empty — the git commit tested, e.g. process.env.GITHUB_SHA; got null"],
+    ["an empty commit", { commit: "", tag: null, branch: "main", baseBranch: null }, "The setting commit of a Vision test is required, a text that is not empty — the git commit tested, e.g. process.env.GITHUB_SHA; got an empty text"],
+    ["a tag left out", { commit: "a1", branch: "main", baseBranch: null }, "The setting tag of a Vision test is required, a text that is not empty or null when there is none; got nothing (left out, or a variable of the CI not set)"],
+    ["a branch left out", { commit: "a1", tag: null, baseBranch: null }, "The setting branch of a Vision test is required, a text that is not empty — the branch tested, e.g. process.env.GITHUB_HEAD_REF || process.env.GITHUB_REF_NAME; got nothing (left out, or a variable of the CI not set)"],
+    ["a branch null", { commit: "a1", tag: null, branch: null, baseBranch: null }, "The setting branch of a Vision test is required, a text that is not empty — the branch tested, e.g. process.env.GITHUB_HEAD_REF || process.env.GITHUB_REF_NAME; got null"],
+    ["an empty branch", { commit: "a1", tag: null, branch: "", baseBranch: null }, "The setting branch of a Vision test is required, a text that is not empty — the branch tested, e.g. process.env.GITHUB_HEAD_REF || process.env.GITHUB_REF_NAME; got an empty text"],
+    ["a branch that is no text", { commit: "a1", tag: null, branch: 42, baseBranch: null }, "The setting branch of a Vision test is required, a text that is not empty — the branch tested, e.g. process.env.GITHUB_HEAD_REF || process.env.GITHUB_REF_NAME; got a number"],
+    ["a base branch left out", { commit: "a1", tag: null, branch: "main" }, "The setting baseBranch of a Vision test is required, a text that is not empty or null when there is none; got nothing"],
+    ["an empty base branch", { commit: "a1", tag: null, branch: "main", baseBranch: "" }, "The setting baseBranch of a Vision test is required, a text that is not empty or null when there is none; got an empty text (write null when there is none)"],
+    ["saveNewTests, gone from the Vision API", { commit: "a1", tag: null, branch: "main", baseBranch: null, saveNewTests: true }, "Unknown setting of a Vision test: saveNewTests"],
+  ])("refuses %s, naming it, before any launch — only null, written, says a value does not exist, never for the commit nor the branch", async (_what, run, message) => {
     const local = await deltaQaDeciding(() => ({ result: "PASSED", isNew: false }));
     const page = await newPage();
     const settings = { id: "a", name: "A", ...run } as unknown as Parameters<typeof open>[1];

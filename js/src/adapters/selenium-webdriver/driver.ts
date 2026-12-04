@@ -194,11 +194,22 @@ class SeleniumPageDriver implements PageDriver {
   }
 
   async documentReceived(document: PageDocument): Promise<void> {
+    // `interactive`: the document is parsed, its DOMContentLoaded comes.
+    await this.#readyState(document, (state) => state !== "loading");
+  }
+
+  async documentLoaded(document: PageDocument): Promise<void> {
+    // `complete`: the document and the files it loads are in, its load event comes.
+    await this.#readyState(document, (state) => state === "complete");
+  }
+
+  /** Reads the `readyState` of `document` until `reached`, within the page load timeout of the test. */
+  async #readyState(document: PageDocument, reached: (state: unknown) => boolean): Promise<void> {
     const timeout = (await this.driver.manage().getTimeouts()).pageLoad ?? 300_000;
     const deadline = Date.now() + timeout;
     for (;;) {
       const state = await this.#within(pathOf(document), () => this.driver.executeScript("return document.readyState"));
-      if (state !== "loading") {
+      if (reached(state)) {
         return;
       }
       if (Date.now() > deadline) {

@@ -14,8 +14,8 @@ export class DuplicateCheckNameError extends Error {
 }
 
 /**
- * Delta-QA decided a launch of the test UNRESOLVED (a difference to judge, or new pages awaiting a
- * judgment), REJECTED (a difference judged a bug) or FAILED: the test fails. The message gives
+ * Delta-QA decided a launch of the test UNRESOLVED (a difference to judge), REJECTED (a difference judged
+ * a bug) or FAILED: the test fails — a new test (NEW) never does, a person poses its reference in Delta-QA. The message gives
  * the link of the commit, where a person judges the differences, never the API key.
  */
 export class VisionTestFailedError extends Error {

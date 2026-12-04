@@ -81,7 +81,7 @@ const workingSelector = (set: SelectorSet | undefined) => set?.selectors.find((o
 describe("the zones of a check", () => {
   it("sends each zone by the selector set the capture script builds in the page — to ignore, and the region alone to check — accepted by the contract", async () => {
     const page = await shop();
-    const vision = await open(page, { id: "shop", name: "Shop", commit: "c1", tag: null, branch: null, baseBranch: null });
+    const vision = await open(page, { id: "shop", name: "Shop", commit: "c1", tag: null, branch: "main", baseBranch: null });
 
     await vision.check("Basket", { ignore: [page.locator("#advert"), page.locator("time")], region: page.locator("#basket") });
     await vision.close();
@@ -98,7 +98,7 @@ describe("the zones of a check", () => {
 
   it("makes each element a locator matches one zone; without settings, sends no zone", async () => {
     const page = await shop();
-    const vision = await open(page, { id: "shop", name: "Shop", commit: "c1", tag: null, branch: null, baseBranch: null });
+    const vision = await open(page, { id: "shop", name: "Shop", commit: "c1", tag: null, branch: "main", baseBranch: null });
 
     await vision.check("Lines", { ignore: [page.locator(".line")] });
     await vision.check("Whole");
@@ -112,7 +112,7 @@ describe("the zones of a check", () => {
 
   it("fails the check on a zone that designates no element, naming it — nothing sent", async () => {
     const page = await shop();
-    const vision = await open(page, { id: "shop", name: "Shop", commit: "c1", tag: null, branch: null, baseBranch: null });
+    const vision = await open(page, { id: "shop", name: "Shop", commit: "c1", tag: null, branch: "main", baseBranch: null });
     const before = local().gate.received.length;
 
     const failure = vision.check("Basket", { ignore: [page.locator("#advert")], region: page.locator("#gone") });
@@ -128,7 +128,7 @@ describe("the zones of a check", () => {
       { width: 1024, height: 700 },
       { width: 375, height: 667 },
     ];
-    const vision = await open(page, { id: "shop", name: "Shop", commit: "c1", tag: null, branch: null, baseBranch: null, sizes });
+    const vision = await open(page, { id: "shop", name: "Shop", commit: "c1", tag: null, branch: "main", baseBranch: null, sizes });
 
     await vision.check("Advert", { ignore: [page.locator("#advert")] });
     const failure = vision.check("Burger", { ignore: [page.locator("#burger")] });
@@ -142,7 +142,7 @@ describe("the zones of a check", () => {
 
   it("refuses a zone of a frame, and a setting a check does not know, naming them — nothing sent", async () => {
     const page = await shop();
-    const vision = await open(page, { id: "shop", name: "Shop", commit: "c1", tag: null, branch: null, baseBranch: null });
+    const vision = await open(page, { id: "shop", name: "Shop", commit: "c1", tag: null, branch: "main", baseBranch: null });
     const before = local().gate.received.length;
 
     await expect(vision.check("Framed", { ignore: [page.frameLocator("iframe").locator("#inside")] })).rejects.toThrow(

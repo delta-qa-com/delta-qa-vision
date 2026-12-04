@@ -75,8 +75,9 @@ export interface ReadResources {
  *
  * Postcondition: each address once, in the order found; a copy of the browser is cited `200`; a
  * response read again other than 2xx, or an empty one, is not cited; an address no answer came for is
- * listed in `unreachable`, never cited. A document the page is changing (detached, navigating) is
- * left, as `takeSnapshot` leaves it. At most {@link MAX_PARALLEL_READS} reads run at once; once one
+ * listed in `unreachable`, never cited. A frame the page is changing (detached, navigating) is
+ * left, as `takeSnapshot` leaves it; the page itself navigating fails the reading, as it fails
+ * `takeSnapshot`. At most {@link MAX_PARALLEL_READS} reads run at once; once one
  * fails, no read starts and the running ones settle before the session closes.
  *
  * @throws ResourceUnreadableError when a resource cannot be read for another reason than the network,
@@ -114,7 +115,8 @@ export async function readResources(driver: PageDriver, engineStyles: string): P
           next = sheets.length === 0 ? [] : (await driver.evaluate<string[][]>(top, capture("sheetsCited"), [sheets])).flat();
         }
       } catch (error) {
-        if (!driver.isPageChanging(error)) {
+        // The page itself replaced: what was read is of the old document, the caller takes it again.
+        if (!driver.isPageChanging(error) || document.depth === 0) {
           throw error;
         }
       }

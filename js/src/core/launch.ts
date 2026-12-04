@@ -2,22 +2,51 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { Check, ComparedTo, Launch, LaunchResult, OpenLaunchRequest, Zones } from "./contract.js";
 import type { PageDriver } from "./driver.js";
 import { requireDensity } from "./environment.js";
-import { DeltaQaApiError, LaunchResultTimeoutError } from "./errors.js";
-import type { VisionGate } from "./gate.js";
+import {
+  DeltaQaApiError,
+  DeltaQaUnreachableError,
+  LaunchResultTimeoutError,
+  LaunchResultUnreadableError,
+  PageNavigatedError,
+} from "./errors.js";
+import { API_PATH, type VisionGate } from "./gate.js";
 import { citedResource, readResources, sendMissingResources, type ReadResources } from "./resources.js";
-import { takeSnapshot, type PageSnapshot } from "./snapshot.js";
+import { takeSnapshot, topOf, type PageSnapshot } from "./snapshot.js";
 import { designateZones, NO_ZONES, type ZoneLocators } from "./zones.js";
 
-/** The wait for the result of a closed launch: bounded, read again at an interval. */
+/**
+ * The wait for the result of a closed launch: bounded, read again at an interval. A reading that fails —
+ * no answer within its own bound, a network error, an answer 5xx — is attempted again after a pause that
+ * doubles; an answer 4xx is never attempted again.
+ */
 export interface ResultWait {
-  /** The longest wait, in ms, readings included; above 0. */
+  /** The longest wait, in ms, readings, their attempts and pauses included; above 0. */
   readonly timeoutMs: number;
   /** The pause between two readings, in ms. */
   readonly pollIntervalMs: number;
+  /** The bound of one attempt of a reading, in ms — {@link READ_TIMEOUT_MS} when absent. */
+  readonly readTimeoutMs?: number;
+  /**
+   * The pause before the second attempt of a reading, in ms, doubled at each next one up to
+   * {@link MAX_READ_RETRY_DELAY_MS} — {@link READ_RETRY_DELAY_MS} when absent.
+   */
+  readonly readRetryDelayMs?: number;
 }
 
 /** 15 minutes, a reading every 2 seconds. */
 export const DEFAULT_RESULT_WAIT: ResultWait = { timeoutMs: 15 * 60 * 1000, pollIntervalMs: 2000 };
+
+/** The bound of one attempt of a reading of the result: 30 seconds. */
+export const READ_TIMEOUT_MS = 30_000;
+
+/** How many attempts a reading of the result has before it fails ({@link LaunchResultUnreadableError}). */
+export const READ_ATTEMPTS = 5;
+
+/** The pause before the second attempt of a reading: 1 second, then 2, 4… */
+export const READ_RETRY_DELAY_MS = 1_000;
+
+/** The longest pause between two attempts of a reading. */
+export const MAX_READ_RETRY_DELAY_MS = 8_000;
 
 /**
  * Opens a launch: one Vision test in one environment.
@@ -97,7 +126,8 @@ export class OpenedLaunch {
    *
    * @returns the terminal result — any result but RUNNING; what fails the test is the caller's to say
    * @throws LaunchResultTimeoutError when the wait runs out; the launch keeps running on Delta-QA
-   * @throws DeltaQaApiError when Delta-QA refuses the close for another cause, or a reading
+   * @throws LaunchResultUnreadableError when every attempt of one reading failed; the launch keeps running
+   * @throws DeltaQaApiError when Delta-QA refuses the close for another cause, or a reading (4xx)
    */
   async close(wait: ResultWait = DEFAULT_RESULT_WAIT): Promise<LaunchResult> {
     requireWait(wait);
@@ -132,15 +162,42 @@ export interface TakenPage {
  * sees it ({@link takeSnapshot}) and reads the resources it cites
  * ({@link readResources}); nothing is sent.
  *
+ * A page that navigates during the take — its document replaced, by a reload of its own (a service
+ * worker installed) or a redirection — is taken again once its new document has loaded, once.
+ *
  * @param size the size the page is taken at, named by a zone refused — absent at the page's own size
  * @throws UnsupportedDensityError naming the density of the browser, when it is not 1
  * @throws ZoneNotFoundError naming the zone that designates no element
  * @throws ResourceUnreadableError naming the resource
+ * @throws PageNavigatedError when the page navigates again while its new document is taken
  */
 export async function takePage(
   driver: PageDriver,
   zones: ZoneLocators = NO_ZONES,
   size?: { readonly width: number; readonly height: number },
+): Promise<TakenPage> {
+  try {
+    return await takeOnce(driver, zones, size);
+  } catch (error) {
+    if (!driver.isPageChanging(error)) {
+      throw error;
+    }
+  }
+  await driver.documentLoaded(topOf(await driver.documents()));
+  try {
+    return await takeOnce(driver, zones, size);
+  } catch (error) {
+    if (driver.isPageChanging(error)) {
+      throw new PageNavigatedError(await driver.url(), { cause: error });
+    }
+    throw error;
+  }
+}
+
+async function takeOnce(
+  driver: PageDriver,
+  zones: ZoneLocators,
+  size: { readonly width: number; readonly height: number } | undefined,
 ): Promise<TakenPage> {
   await requireDensity(driver);
   const designated = await designateZones(driver, zones, size);
@@ -168,30 +225,70 @@ export interface SentCheck extends AddedCheck {
 
 /**
  * Reads the result of a closed launch until it is no longer RUNNING, within `wait.timeoutMs` — a reading
- * that does not answer is cut at the bound too.
+ * that does not answer is cut at the bound too. A failed attempt of a reading ({@link retryable}) is
+ * attempted again after a pause, up to {@link READ_ATTEMPTS} attempts, always within the whole wait.
+ *
+ * @throws LaunchResultTimeoutError when the whole wait runs out — `unanswered` when no result came of the
+ *   last reading
+ * @throws LaunchResultUnreadableError when every attempt of a reading failed before
+ * @throws DeltaQaApiError when Delta-QA refuses a reading (4xx)
  */
 async function waitForResult(gate: VisionGate, launchId: string, wait: ResultWait): Promise<LaunchResult> {
+  const readTimeoutMs = wait.readTimeoutMs ?? READ_TIMEOUT_MS;
+  const retryDelayMs = wait.readRetryDelayMs ?? READ_RETRY_DELAY_MS;
   const deadline = Date.now() + wait.timeoutMs;
   let last: LaunchResult | undefined;
+  let failures = 0;
+  let failure: Error | undefined;
   for (;;) {
     const remaining = deadline - Date.now();
     if (remaining <= 0) {
-      throw new LaunchResultTimeoutError(launchId, wait.timeoutMs, last);
+      throw new LaunchResultTimeoutError(launchId, wait.timeoutMs, last, failure !== undefined, failure && { cause: failure });
     }
-    const signal = AbortSignal.timeout(remaining);
+    const cutByTheWait = remaining <= readTimeoutMs;
+    const signal = AbortSignal.timeout(cutByTheWait ? remaining : readTimeoutMs);
     try {
       last = await gate.readLaunch(launchId, signal);
+      failures = 0;
+      failure = undefined;
     } catch (error) {
-      if (signal.aborted) {
-        throw new LaunchResultTimeoutError(launchId, wait.timeoutMs, last, { cause: error });
+      if (signal.aborted && cutByTheWait) {
+        throw new LaunchResultTimeoutError(launchId, wait.timeoutMs, last, true, { cause: error });
       }
-      throw error;
+      failure = signal.aborted ? unansweredReading(gate, launchId, readTimeoutMs, error) : retryable(error);
+      failures += 1;
+      if (failures >= READ_ATTEMPTS) {
+        throw new LaunchResultUnreadableError(launchId, failures, readingUrl(gate, launchId), failure);
+      }
+      await sleep(Math.min(retryDelayMs * 2 ** (failures - 1), MAX_READ_RETRY_DELAY_MS, Math.max(deadline - Date.now(), 0)));
+      continue;
     }
     if (last.result !== "RUNNING") {
       return last;
     }
     await sleep(Math.min(wait.pollIntervalMs, Math.max(deadline - Date.now(), 0)));
   }
+}
+
+/**
+ * The failure of an attempt that is attempted again — a network error or an answer 5xx; any other is
+ * thrown as it came.
+ */
+function retryable(error: unknown): Error {
+  if (error instanceof DeltaQaUnreachableError || (error instanceof DeltaQaApiError && error.status >= 500)) {
+    return error;
+  }
+  throw error;
+}
+
+function unansweredReading(gate: VisionGate, launchId: string, readTimeoutMs: number, error: unknown): Error {
+  return new DeltaQaUnreachableError(`Delta-QA did not answer GET ${readingUrl(gate, launchId)} within the ${readTimeoutMs} ms of a reading`, {
+    cause: error,
+  });
+}
+
+function readingUrl(gate: VisionGate, launchId: string): string {
+  return `${gate.serverUrl}${API_PATH}/launches/${encodeURIComponent(launchId)}`;
 }
 
 function requireWait(wait: ResultWait): void {

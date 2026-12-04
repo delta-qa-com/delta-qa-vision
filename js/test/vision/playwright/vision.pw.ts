@@ -13,7 +13,7 @@ const site = process.env["VISION_SITE_URL"];
 const gitlab = {
   commit: process.env.CI_COMMIT_SHA!,
   tag: process.env.CI_COMMIT_TAG || null,
-  branch: process.env.CI_MERGE_REQUEST_SOURCE_BRANCH_NAME || process.env.CI_COMMIT_BRANCH || null,
+  branch: (process.env.CI_MERGE_REQUEST_SOURCE_BRANCH_NAME || process.env.CI_COMMIT_BRANCH)!,
   baseBranch: process.env.CI_MERGE_REQUEST_TARGET_BRANCH_NAME || null,
 };
 

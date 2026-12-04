@@ -15,10 +15,10 @@ const WEBDRIVERIO_ZONES: ZoneKind<WebdriverioZone> = { is: isWebdriverioZone, na
 /**
  * Opens a Vision test on the page of a WebdriverIO test: one launch per size, in the environment read
  * in the browser, at density 1, the only one. The commit, the tag, the branch and the base branch are
- * given — `null` for a value that does not exist, but the commit.
+ * given — `null` for a value that does not exist, but the commit and the branch.
  *
  * @example
- * const vision = await open(browser, { id: "checkout", name: "Checkout", commit: process.env.GITHUB_SHA!, tag: null, branch: null, baseBranch: null });
+ * const vision = await open(browser, { id: "checkout", name: "Checkout", commit: process.env.GITHUB_SHA!, tag: null, branch: process.env.GITHUB_HEAD_REF || process.env.GITHUB_REF_NAME!, baseBranch: null });
  * await browser.url("https://shop.example/cart");
  * await vision.check("Cart", { ignore: ["time", "#advert"] });
  * await vision.close(); // throws when a difference awaits a judgment
@@ -43,6 +43,8 @@ export {
   DeltaQaConfigurationError,
   DeltaQaUnreachableError,
   LaunchResultTimeoutError,
+  LaunchResultUnreadableError,
+  PageNavigatedError,
   ResourceTooLargeError,
   ResourceUnreadableError,
   UnsupportedBrowserError,

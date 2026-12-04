@@ -26,10 +26,12 @@ export interface VisionSettings {
    */
   readonly tag: string | null;
   /**
-   * The branch the launches are filed under; `null` when the run is on no branch — the build of a tag, a
-   * detached commit: the launches have none. Required: the SDK reads neither git nor the CI.
+   * The branch the launches are filed under, as the CI gives it (`process.env.GITHUB_HEAD_REF` in a pull
+   * request, `process.env.GITHUB_REF_NAME` otherwise). Required, never `null`: every launch is under a
+   * branch — the build of a tag or of a detached commit names the branch it is built for. The SDK reads
+   * neither git nor the CI.
    */
-  readonly branch: string | null;
+  readonly branch: string;
   /**
    * The branch whose reference is used when `branch` has none yet — the target of a pull or merge
    * request; `null` without one (a push). Equal to `branch`, it is not sent: the reference is then looked
@@ -41,18 +43,13 @@ export interface VisionSettings {
    * browser of the test at each check, its resources sent once. Absent, one launch at the page's size.
    */
   readonly sizes?: readonly Size[];
-  /**
-   * Whether the pages of a new test become its reference at the close (result NEW); `false`, they
-   * await a judgment (UNRESOLVED). `true` when absent.
-   */
-  readonly saveNewTests?: boolean;
 }
 
 /** The names of {@link VisionSettings}, the only ones `open` accepts. */
-export const VISION_SETTINGS: readonly (keyof VisionSettings)[] = ["id", "name", "app", "commit", "tag", "branch", "baseBranch", "sizes", "saveNewTests"];
+export const VISION_SETTINGS: readonly (keyof VisionSettings)[] = ["id", "name", "app", "commit", "tag", "branch", "baseBranch", "sizes"];
 
 /** The settings `open` requires that may be `null` — written, never left out. */
-const NULLABLE_SETTINGS = ["tag", "branch", "baseBranch"] as const;
+const NULLABLE_SETTINGS = ["tag", "baseBranch"] as const;
 
 /**
  * The settings `S` given, when each is one of {@link VisionSettings}: a setting it does not know is
@@ -61,9 +58,9 @@ const NULLABLE_SETTINGS = ["tag", "branch", "baseBranch"] as const;
 export type OnlyVisionSettings<S> = S & { readonly [K in Exclude<keyof S, keyof VisionSettings>]: never };
 
 /**
- * Checks the settings as given at run time — by JavaScript, or past the compiler: `id`, `name` and
- * `commit` are texts that are not empty; `tag`, `branch` and `baseBranch` are given, a text that is not
- * empty or `null` — only `null`, written, says a value does not exist.
+ * Checks the settings as given at run time — by JavaScript, or past the compiler: `id`, `name`,
+ * `commit` and `branch` are texts that are not empty; `tag` and `baseBranch` are given, a text that is
+ * not empty or `null` — only `null`, written, says a value does not exist.
  *
  * @throws TypeError naming the unknown setting, the one left out, or the one that is not what it must be
  */
@@ -84,22 +81,25 @@ export function requireSettings(settings: VisionSettings): void {
   if (typeof settings.commit !== "string" || settings.commit === "") {
     throw new TypeError(
       "The setting commit of a Vision test is required, a text that is not empty — the git commit tested, " +
-        `e.g. process.env.GITHUB_SHA; got ${describe(settings.commit)}`,
+        `e.g. process.env.GITHUB_SHA; got ${describe(settings.commit, false)}`,
+    );
+  }
+  if (typeof settings.branch !== "string" || settings.branch === "") {
+    throw new TypeError(
+      "The setting branch of a Vision test is required, a text that is not empty — the branch tested, " +
+        `e.g. process.env.GITHUB_HEAD_REF || process.env.GITHUB_REF_NAME; got ${describe(settings.branch, false)}`,
     );
   }
   for (const key of NULLABLE_SETTINGS) {
     const value: unknown = settings[key];
     if (value !== null && (typeof value !== "string" || value === "")) {
       throw new TypeError(
-        `The setting ${key} of a Vision test is required, a text that is not empty or null when there is none; got ${describe(value)}`,
+        `The setting ${key} of a Vision test is required, a text that is not empty or null when there is none; got ${describe(value, true)}`,
       );
     }
   }
   if (settings.app !== undefined && (typeof settings.app !== "string" || settings.app === "")) {
     throw new TypeError("The setting app of a Vision test is a text that is not empty, or left out");
-  }
-  if (settings.saveNewTests !== undefined && typeof settings.saveNewTests !== "boolean") {
-    throw new TypeError("The setting saveNewTests of a Vision test is true or false, or left out");
   }
 }
 
@@ -153,13 +153,17 @@ export function requireCheckSettings<Z>(settings: CheckSettings<Z>, zones: ZoneK
   }
 }
 
-/** A value refused, as a refusal names it: left out, empty, or of another type. */
-function describe(value: unknown): string {
+/**
+ * A value refused, as a refusal names it: left out, empty, or of another type.
+ *
+ * @param nullable whether the setting takes `null` for a value that does not exist
+ */
+function describe(value: unknown, nullable: boolean): string {
   if (value === undefined) {
     return "nothing (left out, or a variable of the CI not set)";
   }
   if (value === "") {
-    return "an empty text (write null when there is none)";
+    return nullable ? "an empty text (write null when there is none)" : "an empty text";
   }
   return value === null ? "null" : `a ${typeof value}`;
 }

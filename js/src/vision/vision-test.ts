@@ -40,9 +40,8 @@ export async function openOn<Z, S extends VisionSettings>(
       testName: settings.name,
       commit,
       ...(tag === null ? {} : { tag }),
-      ...(branch === null ? {} : { branch }),
+      branch,
       ...(baseBranch === null ? {} : { baseBranch }),
-      saveNewTests: settings.saveNewTests ?? true,
     },
     settings.sizes,
   );

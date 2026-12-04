@@ -12,12 +12,16 @@ export interface Received {
   bytes: Buffer;
 }
 
-/** What the local gate answers: JSON (`body`), raw text (`text`), or nothing until the client gives up (`hang`). */
+/**
+ * What the local gate answers: JSON (`body`), raw text (`text`), nothing until the client gives up
+ * (`hang`), or its connection cut without an answer (`drop`), as a network that fails.
+ */
 export interface Answer {
   status: number;
   body?: unknown;
   text?: string;
   hang?: boolean;
+  drop?: boolean;
 }
 
 /** A local HTTP server that plays the Vision gate: each request is answered by the handler. */
@@ -59,6 +63,10 @@ export async function startGate(handler: (request: Received, rank: number) => An
         return;
       }
       if (answer.hang) {
+        return;
+      }
+      if (answer.drop) {
+        request.socket.destroy();
         return;
       }
       if (answer.body !== undefined) {

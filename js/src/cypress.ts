@@ -8,8 +8,8 @@
  *
  * @example
  * cy.visit("/cart");
- * // the commit of the CI, exposed by the configuration: expose: { commit: process.env.GITHUB_SHA }
- * cy.visionOpen({ id: "cart", name: "Cart", commit: Cypress.expose("commit"), tag: null, branch: null, baseBranch: null });
+ * // the commit and the branch of the CI, exposed by the configuration: expose: { commit: process.env.GITHUB_SHA, branch: process.env.GITHUB_REF_NAME }
+ * cy.visionOpen({ id: "cart", name: "Cart", commit: Cypress.expose("commit"), tag: null, branch: Cypress.expose("branch"), baseBranch: null });
  * cy.visionCheck("Cart", { ignore: ["time", "#advert"] });
  * cy.visionClose();
  */

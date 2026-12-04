@@ -142,8 +142,8 @@ async function launch(local: LocalGate): Promise<OpenedLaunch> {
     testKey: "shop",
     testName: "Shop",
     commit: "a1b2c3d",
+    branch: "main",
     environment: { browser: "CHROMIUM", width: 1280, height: 720, language: "en-US", timezone: "UTC", colorScheme: "LIGHT" },
-    saveNewTests: true,
   });
 }
 

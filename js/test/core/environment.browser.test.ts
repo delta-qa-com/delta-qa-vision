@@ -89,8 +89,8 @@ describe("the environment of a launch", () => {
       testKey: "checkout",
       testName: "Checkout",
       commit: "a1b2c3d",
+      branch: "main",
       environment,
-      saveNewTests: false,
     });
 
     expect((gate.received[0]?.body as { environment: Environment }).environment).toEqual({

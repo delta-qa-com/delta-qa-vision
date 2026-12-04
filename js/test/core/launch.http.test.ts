@@ -1,13 +1,15 @@
 import { inspect } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LaunchResult, OpenLaunchRequest, Result } from "../../src/core/contract.js";
-import { DeltaQaApiError, DeltaQaUnreachableError, LaunchResultTimeoutError } from "../../src/core/errors.js";
+import { DeltaQaApiError, DeltaQaUnreachableError, LaunchResultTimeoutError, LaunchResultUnreadableError } from "../../src/core/errors.js";
 import { VisionGate } from "../../src/core/gate.js";
 import { OpenedLaunch, openLaunch } from "../../src/core/launch.js";
-import { routes, startGate, type LocalGate } from "../gate-server.js";
+import { routes, startGate, type Answer, type LocalGate } from "../gate-server.js";
 
 const KEY = "dqa_s3cr3t-key"; // gitleaks:allow — a fake key the tests prove never shown
 const FAST = { timeoutMs: 5_000, pollIntervalMs: 1 };
+/** A wait whose failed readings are attempted again at once — the bound of each reading kept short. */
+const FAST_READS = { ...FAST, readTimeoutMs: 1_000, readRetryDelayMs: 1 };
 
 const REQUEST: OpenLaunchRequest = {
   appName: "Shop",
@@ -17,7 +19,6 @@ const REQUEST: OpenLaunchRequest = {
   commit: "a1b2c3d",
   tag: "v2.3",
   branch: "feature/cart",
-  saveNewTests: true,
 };
 
 function result(value: Result, overrides: Partial<LaunchResult> = {}): LaunchResult {
@@ -148,6 +149,116 @@ describe("the wait for the result", () => {
     expect(error).toBeInstanceOf(LaunchResultTimeoutError);
     expect((error as Error).message).toBe("Launch cmp-1: Delta-QA did not answer the reading of its result within the 100 ms of the wait (timeoutMs)");
     expect((error as Error).cause).toBeDefined();
+  });
+
+  it("says a reading went unanswered, not that the launch is still RUNNING, when the server answers RUNNING then stops answering", async () => {
+    let readings = 0;
+    gate = await startGate(
+      routes({
+        "POST /api/vision/v1/launches/cmp-1/close": () => ({ status: 202 }),
+        "GET /api/vision/v1/launches/cmp-1": () => (++readings === 1 ? { status: 200, body: result("RUNNING") } : { status: 200, hang: true }),
+      }),
+    );
+    const launch = openedWithoutRequest(connect(gate));
+
+    const error = await launch.close({ timeoutMs: 300, pollIntervalMs: 5 }).catch((thrown: unknown) => thrown);
+
+    expect(error).toBeInstanceOf(LaunchResultTimeoutError);
+    expect(error).toMatchObject({ launchId: "cmp-1", timeoutMs: 300, lastResult: result("RUNNING"), unanswered: true });
+    expect((error as Error).message).toBe(
+      "Launch cmp-1: Delta-QA did not answer the reading of its result within the 300 ms of the wait (timeoutMs); " +
+        "it last read RUNNING: https://app.delta-qa.example/comparisons/cmp-1",
+    );
+    expect((error as Error).cause).toBeDefined();
+  });
+
+  it("cuts a reading that does not answer at its own bound, then reads again", async () => {
+    const answers: Answer[] = [{ status: 200, hang: true }, { status: 200, body: result("PASSED") }];
+    gate = await startGate(
+      routes({
+        "POST /api/vision/v1/launches/cmp-1/close": () => ({ status: 202 }),
+        "GET /api/vision/v1/launches/cmp-1": () => answers.shift() ?? { status: 599, text: "read once too often" },
+      }),
+    );
+    const launch = openedWithoutRequest(connect(gate));
+
+    const read = await launch.close({ ...FAST_READS, timeoutMs: 5_000, readTimeoutMs: 100 });
+
+    expect(read).toEqual(result("PASSED"));
+    expect(readings(gate)).toBe(2);
+  });
+
+  it.each<[string, Answer]>([
+    ["an answer 5xx", { status: 503, text: "<html>Service unavailable</html>" }],
+    ["a network error", { status: 0, drop: true }],
+  ])("reads again after %s, and gives the result read then", async (_failure, failure) => {
+    const answers: Answer[] = [failure, { status: 200, body: result("UNRESOLVED") }];
+    gate = await startGate(
+      routes({
+        "POST /api/vision/v1/launches/cmp-1/close": () => ({ status: 202 }),
+        "GET /api/vision/v1/launches/cmp-1": () => answers.shift() ?? { status: 599, text: "read once too often" },
+      }),
+    );
+    const launch = openedWithoutRequest(connect(gate));
+
+    await expect(launch.close(FAST_READS)).resolves.toEqual(result("UNRESOLVED"));
+    expect(readings(gate)).toBe(2);
+  });
+
+  it("fails by naming the attempts, the last cause and the address once each attempt of a reading failed", async () => {
+    gate = await startGate(
+      routes({
+        "POST /api/vision/v1/launches/cmp-1/close": () => ({ status: 202 }),
+        "GET /api/vision/v1/launches/cmp-1": () => ({ status: 502, text: "<html>Bad gateway</html>" }),
+      }),
+    );
+    const launch = openedWithoutRequest(connect(gate));
+
+    const error = await launch.close(FAST_READS).catch((thrown: unknown) => thrown);
+
+    expect(error).toBeInstanceOf(LaunchResultUnreadableError);
+    expect(error).toMatchObject({ launchId: "cmp-1", attempts: 5, url: `${gate.url}/api/vision/v1/launches/cmp-1` });
+    expect((error as Error).message).toBe(
+      `Launch cmp-1: the 5 attempts to read its result failed (GET ${gate.url}/api/vision/v1/launches/cmp-1); ` +
+        "the last: Delta-QA refused GET /api/vision/v1/launches/cmp-1: HTTP 502 — <html>Bad gateway</html>",
+    );
+    expect((error as Error).cause).toBeInstanceOf(DeltaQaApiError);
+    expect(readings(gate)).toBe(5);
+  });
+
+  it("does not read again after an answer 4xx: its refusal is thrown", async () => {
+    gate = await startGate(
+      routes({
+        "POST /api/vision/v1/launches/cmp-1/close": () => ({ status: 202 }),
+        "GET /api/vision/v1/launches/cmp-1": () => ({
+          status: 404,
+          body: { code: "LAUNCH_NOT_FOUND", message: "No such launch.", params: { launchId: "cmp-1" }, ticket: "#2.4.0-ef36" },
+        }),
+      }),
+    );
+    const launch = openedWithoutRequest(connect(gate));
+
+    await expect(launch.close(FAST_READS)).rejects.toMatchObject({ name: "DeltaQaApiError", code: "LAUNCH_NOT_FOUND", ticket: "#2.4.0-ef36" });
+    expect(readings(gate)).toBe(1);
+  });
+
+  it("bounds the attempts and their pauses by the whole wait", async () => {
+    gate = await startGate(
+      routes({
+        "POST /api/vision/v1/launches/cmp-1/close": () => ({ status: 202 }),
+        "GET /api/vision/v1/launches/cmp-1": () => ({ status: 503, text: "<html>Service unavailable</html>" }),
+      }),
+    );
+    const launch = openedWithoutRequest(connect(gate));
+    const started = Date.now();
+
+    const error = await launch.close({ ...FAST_READS, timeoutMs: 200, readRetryDelayMs: 1_000 }).catch((thrown: unknown) => thrown);
+
+    expect(Date.now() - started).toBeLessThan(900);
+    expect(error).toBeInstanceOf(LaunchResultTimeoutError);
+    expect(error).toMatchObject({ launchId: "cmp-1", timeoutMs: 200, lastResult: undefined, unanswered: true });
+    expect((error as Error).cause).toBeInstanceOf(DeltaQaApiError);
+    expect(readings(gate)).toBe(1);
   });
 
   it("refuses a bound that is not a positive number of milliseconds", async () => {
@@ -285,6 +396,11 @@ describe("the gate", () => {
     expect(() => VisionGate.fromEnvironment({ DELTAQA_SERVER_URL: "http://127.0.0.1:1" })).toThrow(/set DELTAQA_API_KEY to an API key/);
   });
 });
+
+/** How many readings of the result the gate received. */
+function readings(local: LocalGate): number {
+  return local.received.filter((request) => request.method === "GET").length;
+}
 
 /** A launch cmp-1, already opened: the tests of the close need no open. */
 function openedWithoutRequest(connected: VisionGate): OpenedLaunch {

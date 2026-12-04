@@ -63,6 +63,11 @@ class PlaywrightDriver extends TreePageDriver<Page, Frame> implements PageDriver
     await documentReceivedBy(frame, () => frame.waitForLoadState("domcontentloaded"));
   }
 
+  async documentLoaded(document: PageDocument): Promise<void> {
+    const frame = frameOf(document);
+    await documentReceivedBy(frame, () => frame.waitForLoadState("load"));
+  }
+
   async openCdp(): Promise<CdpSession> {
     return cdpSessionOf(await this.page.context().newCDPSession(this.page));
   }

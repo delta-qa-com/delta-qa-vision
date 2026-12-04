@@ -44,8 +44,8 @@ export class DeltaQaUnreachableError extends Error {
 }
 
 /**
- * The wait for the result of a closed launch ran out: Delta-QA still compares it, or did not answer.
- * The launch keeps running on Delta-QA; its comparison opens there.
+ * The wait for the result of a closed launch ran out: Delta-QA still compares it, or did not answer a
+ * reading. The launch keeps running on Delta-QA; its comparison opens there.
  */
 export class LaunchResultTimeoutError extends Error {
   override readonly name = "LaunchResultTimeoutError";
@@ -54,18 +54,64 @@ export class LaunchResultTimeoutError extends Error {
    * @param launchId the launch waited for
    * @param timeoutMs the bound of the wait
    * @param lastResult the result as last read — absent when no reading was answered
+   * @param unanswered whether the wait ran out on a reading Delta-QA did not answer — never a result it read
    */
   constructor(
     readonly launchId: string,
     readonly timeoutMs: number,
     readonly lastResult: LaunchResult | undefined,
+    readonly unanswered: boolean,
     options?: ErrorOptions,
   ) {
     super(
-      lastResult
-        ? `Launch ${launchId} is still ${lastResult.result} after the ${timeoutMs} ms of the wait for its result (timeoutMs); ` +
-            `Delta-QA keeps comparing it: ${lastResult.comparisonUrl}`
-        : `Launch ${launchId}: Delta-QA did not answer the reading of its result within the ${timeoutMs} ms of the wait (timeoutMs)`,
+      unanswered || lastResult === undefined
+        ? `Launch ${launchId}: Delta-QA did not answer the reading of its result within the ${timeoutMs} ms of the wait (timeoutMs)` +
+            (lastResult ? `; it last read ${lastResult.result}: ${lastResult.comparisonUrl}` : "")
+        : `Launch ${launchId} is still ${lastResult.result} after the ${timeoutMs} ms of the wait for its result (timeoutMs); ` +
+            `Delta-QA keeps comparing it: ${lastResult.comparisonUrl}`,
+      options,
+    );
+  }
+}
+
+/**
+ * Every attempt of one reading of the result of a closed launch failed — no answer within its bound, a
+ * network error, or an answer 5xx —, before the wait ran out: `cause` is the last failure. The launch
+ * keeps running on Delta-QA.
+ */
+export class LaunchResultUnreadableError extends Error {
+  override readonly name = "LaunchResultUnreadableError";
+
+  /**
+   * @param launchId the launch whose result was read
+   * @param attempts how many attempts failed in a row
+   * @param url the address read
+   * @param cause the failure of the last attempt
+   */
+  constructor(
+    readonly launchId: string,
+    readonly attempts: number,
+    readonly url: string,
+    cause: Error,
+  ) {
+    super(`Launch ${launchId}: the ${attempts} attempts to read its result failed (GET ${url}); the last: ${cause.message}`, { cause });
+  }
+}
+
+/**
+ * The page navigated while the check took it — its document replaced, by a reload of its own or a
+ * redirection —, and again once its new document was taken: `url` names the page. Nothing is sent.
+ */
+export class PageNavigatedError extends Error {
+  override readonly name = "PageNavigatedError";
+
+  constructor(
+    readonly url: string,
+    options?: ErrorOptions,
+  ) {
+    super(
+      `The page ${url} navigated while the check took it, and again once its new document was taken: ` +
+        "nothing is sent — wait for the page the test checks (an element of it, its address) before the check",
       options,
     );
   }

@@ -73,6 +73,7 @@ class RecordingDriver implements PageDriver {
     this.#record(`release @${(element as { host: number }).host}`);
   }
   async documentReceived() {}
+  async documentLoaded() {}
   async openCdp(): Promise<CdpSession> {
     this.calls.push("openCdp");
     return {

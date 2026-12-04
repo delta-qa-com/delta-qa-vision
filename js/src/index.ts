@@ -15,6 +15,8 @@ export {
   DeltaQaConfigurationError,
   DeltaQaUnreachableError,
   LaunchResultTimeoutError,
+  LaunchResultUnreadableError,
+  PageNavigatedError,
   ResourceTooLargeError,
   ResourceUnreadableError,
   UnsupportedDensityError,

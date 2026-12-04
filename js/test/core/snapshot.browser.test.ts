@@ -4,7 +4,8 @@ import { chromium, type Browser, type Page } from "@playwright/test";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { CheckRequest } from "../../src/core/contract.js";
 import { VisionGate } from "../../src/core/gate.js";
-import { OpenedLaunch } from "../../src/core/launch.js";
+import { PageNavigatedError } from "../../src/core/errors.js";
+import { OpenedLaunch, takePage } from "../../src/core/launch.js";
 import { takeSnapshot } from "../../src/core/snapshot.js";
 import { routes, startGate, type LocalGate } from "../gate-server.js";
 import { startSite, type LocalSite } from "../page-server.js";
@@ -239,6 +240,61 @@ describe("a WebGL canvas without preserveDrawingBuffer — empty once shown: nam
     expect(await notedPixel(page, snapshot.html, "flat")).toBe("0,153,0,255");
     // Reading never gave a canvas a context: the blank one still takes the 2D context the page may ask.
     expect(await page.evaluate(() => (document.getElementById("blank") as HTMLCanvasElement).getContext("2d") !== null)).toBe(true);
+    await page.close();
+  });
+});
+
+describe("a page that navigates while the check takes it — its new document loaded and taken again, once", () => {
+  const RELOADING = (text: string) => `<!doctype html><html><head><meta charset="utf-8"><title>${text}</title>
+    <link rel="stylesheet" href="/reloading.css"></head><body><p id="v">${text}</p></body></html>`;
+
+  /** Reloads the page from inside — as a page does once its service worker controls it — and waits for its new document. */
+  async function reloadsItself(page: Page): Promise<void> {
+    const arrived = page.waitForEvent("domcontentloaded");
+    await page.evaluate(() => {
+      setTimeout(() => location.reload());
+    });
+    await arrived;
+  }
+
+  /** The page of `/reloading`, whose sheet answers the check's reading only once the page has reloaded itself at `reloadAt`. */
+  async function reloadingPage(reloadAt: (rank: number) => boolean): Promise<Page> {
+    site.pages.set("/reloading", RELOADING("before the reload"));
+    const page = await browser.newPage();
+    site.files.set("/reloading.css", {
+      body: "#v { color: rgb(7, 8, 9); }",
+      type: "text/css",
+      headers: { "Cache-Control": "no-store" },
+      // The page loads its sheet (odd ranks), the check reads it again (even ranks).
+      before: async (rank) => {
+        if (reloadAt(rank)) {
+          site.pages.set("/reloading", RELOADING("after the reload"));
+          await reloadsItself(page);
+        }
+      },
+    });
+    await page.goto(`${site.url}/reloading`);
+    return page;
+  }
+
+  it("a page that reloads itself during the check leaves as its new document, with the sheet it cites", async () => {
+    const page = await reloadingPage((rank) => rank === 2);
+
+    const taken = await takePage(playwrightDriver(page));
+
+    expect(taken.snapshot.html).toContain('<p id="v">after the reload</p>');
+    expect(taken.snapshot.title).toBe("after the reload");
+    expect(taken.read.resources.map((resource) => resource.url)).toEqual([`${site.url}/reloading.css`]);
+    await page.close();
+  });
+
+  it("a page replaced again while it is taken again fails the check by name, nothing taken", async () => {
+    const page = await reloadingPage((rank) => rank % 2 === 0);
+
+    const failure = takePage(playwrightDriver(page));
+
+    await expect(failure).rejects.toThrow(PageNavigatedError);
+    await expect(failure).rejects.toThrow(`The page ${site.url}/reloading navigated while the check took it, and again once its new document was taken`);
     await page.close();
   });
 });

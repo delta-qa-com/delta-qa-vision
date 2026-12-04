@@ -52,6 +52,13 @@ export interface PageDriver {
    * @throws DocumentStillReceivingError when the document is still being received at the timeout
    */
   documentReceived(document: PageDocument): Promise<void>;
+  /**
+   * Waits until `document` has loaded (`load`: its document and the files it loads), within the
+   * navigation timeout of the test — a page that navigated during a check is taken again once loaded.
+   *
+   * @throws DocumentStillReceivingError when the document is still loading at the timeout
+   */
+  documentLoaded(document: PageDocument): Promise<void>;
   /** Opens a session of Chromium's protocol on the target of the page — the top document's, never a frame's. */
   openCdp(): Promise<CdpSession>;
   /** The size of the viewport, in CSS points; `null` when the page has none to resize. */

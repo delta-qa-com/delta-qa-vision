@@ -124,6 +124,14 @@ class PuppeteerDriver extends TreePageDriver<PuppeteerPage, PuppeteerFrame> impl
     );
   }
 
+  async documentLoaded(loaded: PageDocument): Promise<void> {
+    const frame = frameOf(loaded);
+    // `complete`: the document and the files it loads are in, its load event comes.
+    await documentReceivedBy(frame, () =>
+      frame.waitForFunction(() => document.readyState === "complete", { timeout: this.page.getDefaultNavigationTimeout(), polling: 50 }),
+    );
+  }
+
   async openCdp(): Promise<CdpSession> {
     return cdpSessionOf(await this.page.createCDPSession());
   }

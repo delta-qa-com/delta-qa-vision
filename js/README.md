@@ -40,7 +40,7 @@ import { test } from "@delta-qa/vision/fixture";
 const run = {
   commit: process.env.CI_COMMIT_SHA!,
   tag: process.env.CI_COMMIT_TAG || null,
-  branch: process.env.CI_MERGE_REQUEST_SOURCE_BRANCH_NAME || process.env.CI_COMMIT_BRANCH || null,
+  branch: (process.env.CI_MERGE_REQUEST_SOURCE_BRANCH_NAME || process.env.CI_COMMIT_BRANCH)!,
   baseBranch: process.env.CI_MERGE_REQUEST_TARGET_BRANCH_NAME || null,
 };
 
@@ -50,7 +50,7 @@ test("checkout", async ({ page, vision }) => {
   await checkout.check("Cart");
   await page.getByRole("button", { name: "Pay" }).click();
   await checkout.check("Payment");
-}); // closed by the fixture: fails the test when Delta-QA decides UNRESOLVED, REJECTED or FAILED
+}); // closed by the fixture: fails the test when Delta-QA decides UNRESOLVED, REJECTED or FAILED — NEW passes
 ```
 
 Without the fixture, close the Vision test in an `afterEach`:
@@ -84,68 +84,67 @@ Do not call `close()` in the body of the test: a step that fails before it leave
 | `app` | The application of the test, a label; optional |
 | `commit` | **Required**, never `null`: the git commit tested, its hash as the CI gives it — every launch tests a commit. Machines in parallel share it by giving the same text |
 | `tag` | **Required**: the git tag of the commit, shown beside it; `null` when the commit has none — the common case |
-| `branch` | **Required**: the branch of the launch; `null` when the run is on no branch (the build of a tag, a detached commit) |
+| `branch` | **Required**, never `null`: the branch of the launch, as the CI gives it — every launch is under a branch. The build of a tag or of a detached commit gives the branch it is built for |
 | `baseBranch` | **Required**: the branch whose reference is used while `branch` has none — the target of a pull or merge request; `null` without one (a push). Equal to `branch`, it is not sent |
 | `sizes` | The sizes the page is taken at, e.g. `[{ width: 1280, height: 720 }, { width: 375, height: 667 }]`: one launch per size, the page resized in the test's browser at each check, its resources sent once; without it, the page's own size |
-| `saveNewTests` | Whether the pages of a new test become its reference (result `NEW`); `true` when absent, `false` to judge them first (`UNRESOLVED`) |
 
-The SDK guesses none of the four: read them in the variables of your CI. A value that does not exist is written `null`; one left out, `undefined` or empty is refused — at compile time, and with a `TypeError` naming it at run time, nothing sent. The settings of each CI:
+The SDK guesses none of the four: read them in the variables of your CI. A tag or a base branch that does not exist is written `null`; the commit and the branch always exist. A value left out, `undefined` or empty is refused — at compile time, and with a `TypeError` naming it at run time, nothing sent. A test is never posed as a reference by the SDK: a test without a reference is `NEW`, it passes, and a person poses its reference in Delta-QA. The settings of each CI — on the build of a tag, no variable gives the branch: the `TypeError` names it, give the branch the tag is built for:
 
 ```ts
 // GitHub Actions — on a pull request, GITHUB_SHA is the merge commit GitHub builds
 const run = {
   commit: process.env.GITHUB_SHA!,
   tag: process.env.GITHUB_REF_TYPE === "tag" ? process.env.GITHUB_REF_NAME! : null,
-  branch: process.env.GITHUB_HEAD_REF || (process.env.GITHUB_REF_TYPE === "branch" ? process.env.GITHUB_REF_NAME! : null),
+  branch: (process.env.GITHUB_HEAD_REF || (process.env.GITHUB_REF_TYPE === "branch" ? process.env.GITHUB_REF_NAME : undefined))!,
   baseBranch: process.env.GITHUB_BASE_REF || null,
 };
 // GitLab CI
 const run = {
   commit: process.env.CI_COMMIT_SHA!,
   tag: process.env.CI_COMMIT_TAG || null,
-  branch: process.env.CI_MERGE_REQUEST_SOURCE_BRANCH_NAME || process.env.CI_COMMIT_BRANCH || null,
+  branch: (process.env.CI_MERGE_REQUEST_SOURCE_BRANCH_NAME || process.env.CI_COMMIT_BRANCH)!,
   baseBranch: process.env.CI_MERGE_REQUEST_TARGET_BRANCH_NAME || null,
 };
 // Azure Pipelines
 const run = {
   commit: process.env.BUILD_SOURCEVERSION!,
   tag: process.env.BUILD_SOURCEBRANCH?.match(/^refs\/tags\/(.+)$/)?.[1] ?? null,
-  branch: process.env.SYSTEM_PULLREQUEST_SOURCEBRANCH?.replace(/^refs\/heads\//, "") || process.env.BUILD_SOURCEBRANCH?.match(/^refs\/heads\/(.+)$/)?.[1] || null,
+  branch: (process.env.SYSTEM_PULLREQUEST_SOURCEBRANCH?.replace(/^refs\/heads\//, "") || process.env.BUILD_SOURCEBRANCH?.match(/^refs\/heads\/(.+)$/)?.[1])!,
   baseBranch: process.env.SYSTEM_PULLREQUEST_TARGETBRANCH?.replace(/^refs\/heads\//, "") || null,
 };
 // AWS CodeBuild
 const run = {
   commit: process.env.CODEBUILD_RESOLVED_SOURCE_VERSION!,
   tag: process.env.CODEBUILD_WEBHOOK_TRIGGER?.match(/^tag\/(.+)$/)?.[1] ?? null,
-  branch: process.env.CODEBUILD_WEBHOOK_HEAD_REF?.match(/^refs\/heads\/(.+)$/)?.[1] ?? null,
+  branch: process.env.CODEBUILD_WEBHOOK_HEAD_REF?.match(/^refs\/heads\/(.+)$/)?.[1]!,
   baseBranch: process.env.CODEBUILD_WEBHOOK_BASE_REF?.match(/^refs\/heads\/(.+)$/)?.[1] ?? null,
 };
 // Google Cloud Build — substitutions: pass them in the env of the test step (or automapSubstitutions: true)
 const run = {
   commit: process.env.COMMIT_SHA!,
   tag: process.env.TAG_NAME || null,
-  branch: process.env.BRANCH_NAME || process.env._HEAD_BRANCH || null,
+  branch: (process.env.BRANCH_NAME || process.env._HEAD_BRANCH)!,
   baseBranch: process.env._BASE_BRANCH || null,
 };
 // Bitbucket Pipelines
 const run = {
   commit: process.env.BITBUCKET_COMMIT!,
   tag: process.env.BITBUCKET_TAG || null,
-  branch: process.env.BITBUCKET_BRANCH || null,
+  branch: process.env.BITBUCKET_BRANCH!,
   baseBranch: process.env.BITBUCKET_PR_DESTINATION_BRANCH || null,
 };
 // CircleCI — no variable gives the base branch
 const run = {
   commit: process.env.CIRCLE_SHA1!,
   tag: process.env.CIRCLE_TAG || null,
-  branch: process.env.CIRCLE_BRANCH || null,
+  branch: process.env.CIRCLE_BRANCH!,
   baseBranch: null,
 };
 // Jenkins (multibranch pipeline, Git plugin)
 const run = {
   commit: process.env.GIT_COMMIT!,
   tag: process.env.TAG_NAME || null,
-  branch: process.env.CHANGE_BRANCH || (process.env.TAG_NAME ? null : process.env.BRANCH_NAME) || null,
+  branch: (process.env.CHANGE_BRANCH || (process.env.TAG_NAME ? undefined : process.env.BRANCH_NAME))!,
   baseBranch: process.env.CHANGE_TARGET || null,
 };
 ```
@@ -174,7 +173,7 @@ await vision.check("Basket", { region: page.locator("#basket") });
 
 Each element a locator matches is one zone, recognised by Delta-QA on both pages it compares. With several sizes, the zones are designated at each size. A locator that matches no element fails the check with a `ZoneNotFoundError` naming it (and the size), and nothing is sent; an element of a frame is refused.
 
-`close()` waits for Delta-QA's result of each launch: `NEW` and `PASSED` let the test pass; `UNRESOLVED` (a difference to judge, or a new test to judge), `REJECTED` (a difference judged a bug) and `FAILED` (Delta-QA could not compare) fail it with a `VisionTestFailedError`, whose message gives the link of the commit in Delta-QA, `<app>/ci/commit/<commit>`. Closing again gives the same verdict, without asking Delta-QA again.
+`close()` waits for Delta-QA's result of each launch: `NEW` (a new test, without a reference yet) and `PASSED` let the test pass; `UNRESOLVED` (a difference to judge), `REJECTED` (a difference judged a bug) and `FAILED` (Delta-QA could not compare) fail it with a `VisionTestFailedError`, whose message gives the link of the commit in Delta-QA, `<app>/ci/commit/<commit>`. Closing again gives the same verdict, without asking Delta-QA again. The wait lasts 15 minutes at most; each reading of the result is bounded to 30 seconds, and one that fails — no answer, a network error, an answer 5xx — is attempted again, up to 5 times, after a pause of 1, 2, 4 then 8 seconds. An answer 4xx is never attempted again.
 
 ## Demo
 
@@ -203,7 +202,9 @@ What the SDK sends — the pages your tests check and the files they use — ser
 | `VisionTestFailedError` | Delta-QA decided a launch of the test `UNRESOLVED`, `REJECTED` or `FAILED`: `results` gives each launch, its comparison, and the link of the commit |
 | `DuplicateCheckNameError` | `check` was given a name already taken in the test; nothing is sent |
 | `ZoneNotFoundError` | A zone of `check` matches no element of the page; `zone` names its locator, and nothing is sent |
-| `LaunchResultTimeoutError` | The wait for the result of a closed launch ran out; the launch keeps running on Delta-QA, and the message gives the address of its comparison |
+| `PageNavigatedError` | The page navigated during `check` — a reload of its own, a redirection — and again once its new page was taken (the check takes a page that navigates once again, when it has loaded); `url` names it, and nothing is sent |
+| `LaunchResultTimeoutError` | The wait for the result of a closed launch ran out — the launch still running, or a reading Delta-QA did not answer (`unanswered`); the launch keeps running on Delta-QA, and the message gives the address of its comparison |
+| `LaunchResultUnreadableError` | The 5 attempts of one reading of the result of a closed launch failed before the wait ran out; `attempts` counts them, `url` names the address read, `cause` is the last failure; the launch keeps running on Delta-QA |
 
 ## Versions
 

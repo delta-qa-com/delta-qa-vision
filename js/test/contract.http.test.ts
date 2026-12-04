@@ -4,6 +4,7 @@ import { parse } from "yaml";
 import {
   BROWSERS,
   COLOR_SCHEMES,
+  COMPARISON_BROWSERS,
   ERROR_CODES,
   MAX_RESOURCE_BYTES,
   MAX_RESOURCES,
@@ -60,7 +61,7 @@ const TYPES: Record<string, string[]> = {
   Error: keysOf<ErrorBody>({ code: 1, message: 1, params: 1, ticket: 1 }),
   Environment: keysOf<Environment>({ browser: 1, width: 1, height: 1, language: 1, timezone: 1, colorScheme: 1 }),
   OpenLaunchRequest: keysOf<OpenLaunchRequest>({
-    appName: 1, testKey: 1, testName: 1, environment: 1, commit: 1, tag: 1, branch: 1, baseBranch: 1, saveNewTests: 1,
+    appName: 1, testKey: 1, testName: 1, environment: 1, browser: 1, commit: 1, tag: 1, branch: 1, baseBranch: 1,
   }),
   ComparedTo: keysOf<ComparedTo>({ from: 1, branch: 1 }),
   Launch: keysOf<Launch>({ launchId: 1, comparedTo: 1, isNew: 1 }),
@@ -89,7 +90,7 @@ function requiredOf<T>(keys: { [K in RequiredKeys<T>]: 1 }): string[] {
 
 /** The required keys of each request the SDK sends: a field the contract requires is never left out. */
 const REQUIRED: Record<string, string[]> = {
-  OpenLaunchRequest: requiredOf<OpenLaunchRequest>({ testKey: 1, testName: 1, environment: 1, commit: 1, saveNewTests: 1 }),
+  OpenLaunchRequest: requiredOf<OpenLaunchRequest>({ testKey: 1, testName: 1, environment: 1, commit: 1, branch: 1 }),
   CheckRequest: requiredOf<CheckRequest>({ url: 1, html: 1, engineStyles: 1, resources: 1 }),
   DeclareResourcesRequest: requiredOf<DeclareResourcesRequest>({ sha256: 1 }),
 };
@@ -141,6 +142,7 @@ describe("the SDK and openapi/v1.yaml", () => {
     const enumOf = (name: string) => CONTRACT.components.schemas[name]?.enum;
     const typed: Record<string, readonly string[]> = {
       Browser: BROWSERS,
+      ComparisonBrowser: COMPARISON_BROWSERS,
       ColorScheme: COLOR_SCHEMES,
       ReferenceFrom: REFERENCE_FROM,
       Result: RESULTS,
@@ -207,7 +209,7 @@ describe("the SDK and openapi/v1.yaml", () => {
       testName: "Checkout",
       environment: { browser: "CHROMIUM", width: 800, height: 600, language: "en-US", timezone: "UTC", colorScheme: "DARK" },
       commit: "a1b2c3d",
-      saveNewTests: false,
+      branch: "main",
     });
     const css = Buffer.from("body{}");
     const sha256 = sha256Hex(css);

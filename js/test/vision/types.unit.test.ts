@@ -35,7 +35,7 @@ function compileErrors(): { line: number; at: string; text: string }[] {
 }
 
 describe("the settings of the Vision API, at compile time", () => {
-  it("refuses an unknown setting — of open or of a check, in a literal or held in a variable — a missing id, a commit, tag, branch or base branch left out or undefined, a null commit, a region that is not a locator, and a check without its name; compiles the others", () => {
+  it("refuses an unknown setting — of open or of a check, in a literal or held in a variable — a missing id, a commit, tag, branch or base branch left out or undefined, a null commit or branch, saveNewTests, a region that is not a locator, and a check without its name; compiles the others", () => {
     const source = ts.sys.readFile(failing);
     if (source === undefined) {
       throw new Error(`${failing} is missing`);
@@ -45,8 +45,8 @@ describe("the settings of the Vision API, at compile time", () => {
       .map((text, index) => ({ line: index + 1, what: /\/\/ error: (\w+)$/.exec(text)?.[1] }))
       .filter((mark) => mark.what !== undefined);
     expect(marked.map((mark) => mark.what)).toEqual([
-      "matchLevel", "saveNewTest", "held", "id",
-      "commit", "commitNull", "commitUndefined", "tag", "tagUndefined", "branch", "baseBranch",
+      "matchLevel", "saveNewTests", "held", "id",
+      "commit", "commitNull", "commitUndefined", "tag", "tagUndefined", "branch", "branchNull", "branchUndefined", "baseBranch",
       "check", "ignoreRegions", "region",
     ]);
 
@@ -55,7 +55,7 @@ describe("the settings of the Vision API, at compile time", () => {
     expect([...new Set(errors.map((error) => error.line))]).toEqual(marked.map((mark) => mark.line));
     const at = (what: string) => errors.find((error) => error.line === marked.find((mark) => mark.what === what)?.line);
     expect(at("matchLevel")?.at).toBe("matchLevel");
-    expect(at("saveNewTest")?.at).toBe("saveNewTest");
+    expect(at("saveNewTests")?.at).toBe("saveNewTests");
     expect(at("held")?.text).toContain("Types of property 'baselineEnvName' are incompatible");
     expect(at("id")?.text).toContain("Property 'id' is missing");
     for (const required of ["commit", "tag", "branch", "baseBranch"]) {
@@ -63,6 +63,8 @@ describe("the settings of the Vision API, at compile time", () => {
     }
     expect(at("commitNull")?.text).toContain("Type 'null' is not assignable to type 'string'");
     expect(at("commitUndefined")?.text).toContain("Type 'undefined' is not assignable to type 'string'");
+    expect(at("branchNull")?.text).toContain("Type 'null' is not assignable to type 'string'");
+    expect(at("branchUndefined")?.text).toContain("Type 'undefined' is not assignable to type 'string'");
     expect(at("tagUndefined")?.text).toContain("Type 'undefined' is not assignable to type 'string | null'");
     expect(at("check")?.text).toContain("Expected 1-2 arguments, but got 0");
     expect(at("ignoreRegions")?.at).toBe("ignoreRegions");

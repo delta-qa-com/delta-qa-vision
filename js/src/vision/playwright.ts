@@ -23,12 +23,13 @@ export const PLAYWRIGHT_ZONES: ZoneKind<Locator> = {
  *
  * Opening before or after `page.goto` changes nothing: each check reads the page as it is then.
  * The commit, the tag, the branch and the base branch are given, each read by the test in the variables
- * of its CI — `null` for a value that does not exist, but the commit: the SDK guesses nothing.
+ * of its CI — `null` for a value that does not exist, but the commit and the branch: the SDK guesses
+ * nothing.
  *
  * @example
  * const vision = await open(page, {
  *   id: "checkout", name: "Checkout", app: "Shop",
- *   commit: process.env.GITHUB_SHA!, tag: null, branch: process.env.GITHUB_HEAD_REF || null, baseBranch: process.env.GITHUB_BASE_REF || null,
+ *   commit: process.env.GITHUB_SHA!, tag: null, branch: process.env.GITHUB_HEAD_REF || process.env.GITHUB_REF_NAME!, baseBranch: process.env.GITHUB_BASE_REF || null,
  * });
  * await page.goto("https://shop.example/cart");
  * await vision.check("Cart");

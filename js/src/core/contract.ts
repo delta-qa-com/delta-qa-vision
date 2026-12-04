@@ -9,6 +9,10 @@
 export const BROWSERS = ["CHROMIUM"] as const;
 export type Browser = (typeof BROWSERS)[number];
 
+/** The browser the pages of a launch are reopened and compared in; absent from a launch: CHROMIUM. */
+export const COMPARISON_BROWSERS = ["CHROMIUM", "FIREFOX", "WEBKIT"] as const;
+export type ComparisonBrowser = (typeof COMPARISON_BROWSERS)[number];
+
 /** The theme the page is told the person prefers (`prefers-color-scheme`). */
 export const COLOR_SCHEMES = ["LIGHT", "DARK"] as const;
 export type ColorScheme = (typeof COLOR_SCHEMES)[number];
@@ -18,8 +22,8 @@ export const REFERENCE_FROM = ["BRANCH", "BASE_BRANCH", "UNBRANCHED"] as const;
 export type ReferenceFrom = (typeof REFERENCE_FROM)[number];
 
 /**
- * What Delta-QA decided about a launch: RUNNING while it compares, then NEW, PASSED, UNRESOLVED (a
- * difference not judged, or new pages that await a judgment), REJECTED (a difference judged a bug) or
+ * What Delta-QA decided about a launch: RUNNING while it compares, then NEW (no reference, never a
+ * failure), PASSED, UNRESOLVED (a difference not judged), REJECTED (a difference judged a bug) or
  * FAILED (a technical failure).
  */
 export const RESULTS = ["RUNNING", "NEW", "PASSED", "UNRESOLVED", "REJECTED", "FAILED"] as const;
@@ -49,6 +53,8 @@ export const ERROR_CODES = [
   "COMMIT_NOT_FOUND",
   "LENGTH_REQUIRED",
   "COMMIT_REQUIRED",
+  "BRANCH_REQUIRED",
+  "PLAN_LIMIT_REACHED",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
@@ -87,16 +93,16 @@ export interface OpenLaunchRequest {
   /** The name a test created by this launch takes. */
   readonly testName: string;
   readonly environment: Environment;
+  /** The browser its pages are compared in; absent: CHROMIUM. The pages are captured by the program. */
+  readonly browser?: ComparisonBrowser;
   /** The git commit tested, its hash as the CI gives it — required, never empty (COMMIT_REQUIRED). */
   readonly commit: string;
   /** The git tag of the commit tested, if it has one. */
   readonly tag?: string;
-  /** The branch the launch is filed under. */
-  readonly branch?: string;
+  /** The branch the launch is filed under, as the CI gives it — required, never empty (BRANCH_REQUIRED). */
+  readonly branch: string;
   /** The branch it falls back on when its own has no reference. */
   readonly baseBranch?: string;
-  /** Whether the pages of a launch whose result is `NEW` become the reference. */
-  readonly saveNewTests: boolean;
 }
 
 /** The reference a launch is compared to. */
@@ -119,7 +125,7 @@ export interface Launch {
 export interface LaunchResult {
   readonly launchId: string;
   readonly result: Result;
-  /** No reference to compare to: the result `NEW` — UNRESOLVED with it awaits a judgment. */
+  /** No reference to compare to: the result `NEW`, never a failure — a person poses its reference in Delta-QA. */
   readonly isNew: boolean;
   /** The comparison of the launch in Delta-QA, where a person judges its differences. */
   readonly comparisonUrl: string;
