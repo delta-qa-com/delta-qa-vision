@@ -154,7 +154,7 @@ public sealed class SameFilesAsJavaScriptBrowserTest(Shop shop) : IClassFixture<
         shop.Driver.Navigate().GoToUrl(shop.Url);
         shop.Driver.ExecuteScript("document.getElementById('name').value = 'Ada'");
 
-        VisionTest vision = Vision.Open(shop.Driver, new VisionSettings("shop", "Shop", "c0ffee"), Env(gate));
+        VisionTest vision = Vision.Open(shop.Driver, new VisionSettings("shop", "Shop", "c0ffee", "main"), Env(gate));
         vision.Check("Shop", new CheckSettings { Ignore = ["#now"] });
         VisionResults results = vision.Close();
 
@@ -174,7 +174,7 @@ public sealed class SameFilesAsJavaScriptBrowserTest(Shop shop) : IClassFixture<
         await page.GotoAsync(shop.Url, new PageGotoOptions { WaitUntil = WaitUntilState.Load });
         await page.EvaluateAsync("value => { document.getElementById('name').value = value; }", "Ada");
 
-        PlaywrightVisionTest vision = await PlaywrightVision.OpenAsync(page, new VisionSettings("shop", "Shop", "c0ffee"), Env(gate));
+        PlaywrightVisionTest vision = await PlaywrightVision.OpenAsync(page, new VisionSettings("shop", "Shop", "c0ffee", "main"), Env(gate));
         await vision.CheckAsync("Shop", new CheckSettings { Ignore = ["#now"] });
         VisionResults results = await vision.CloseAsync();
 
@@ -236,7 +236,7 @@ public sealed class SameFilesAsJavaScriptBrowserTest(Shop shop) : IClassFixture<
         shop.Driver.SwitchTo().Frame(0);
         try
         {
-            var refused = Assert.Throws<InvalidOperationException>(() => Vision.Open(shop.Driver, new VisionSettings("frame", "Frame", "c0ffee"), Env(gate)));
+            var refused = Assert.Throws<InvalidOperationException>(() => Vision.Open(shop.Driver, new VisionSettings("frame", "Frame", "c0ffee", "main"), Env(gate)));
             Assert.Contains("check from the top document", refused.Message);
         }
         finally

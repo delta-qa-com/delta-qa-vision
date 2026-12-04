@@ -6,7 +6,8 @@ info:
     A program — a CI running visual tests — opens a launch for a Vision test, sends its pages, and
     reads the result Delta-QA decides. Delta-QA compares each page sent with the reference of the test
     in the same environment the way a human eye would — not pixel by pixel like a machine: it reports
-    only the differences a person can see. A test without a reference there is new (`isNew`).
+    only the differences a person can see. A test without a reference there is new (`isNew`). A
+    program never poses a reference: a person does, in Delta-QA.
 
     This contract is frozen once published: a version accepts what is added (an endpoint, an optional
     parameter, a field of an answer, an error code, a value of an enumeration — a client tolerates the
@@ -49,8 +50,7 @@ paths:
         its first launch, the most recent first. The status of a commit is calculated from the last launch
         of each test in each environment, in this order: RUNNING if one runs or is still open; FAILED if
         Delta-QA could not compare one to its end; REJECTED if one has a difference judged a bug;
-        UNRESOLVED if one has a difference no one has judged, or new pages that await a judgment;
-        NEW if every one is NEW; otherwise PASSED — a launch NEW beside a launch compared counts as PASSED.
+        UNRESOLVED if one has a difference no one has judged; NEW if every one is NEW; otherwise PASSED — a launch NEW beside a launch compared counts as PASSED.
         Nothing is written.
       parameters:
         - name: page
@@ -101,9 +101,15 @@ paths:
         The test is recognised by its application and its test key, and created at its first launch.
         A launch is always under a commit: without one, or with an empty one, it is refused
         (COMMIT_REQUIRED) and nothing is opened; its tag is optional, empty being none.
+        A launch is always under a branch: without one, or with an empty one, it is refused
+        (BRANCH_REQUIRED) and nothing is opened; its base branch is optional.
         The branches are found by their name, or added at their first use; the environment is found in
         the list of the workspace, or added. The reference is the one of the branch, else of the base
-        branch, else the one without a branch; without any, the launch is new (`isNew`).
+        branch, else the one without a branch; without any, the launch is new (`isNew`), and
+        its pages never become the reference by the launch: a person poses one in Delta-QA.
+        Once the organization of the workspace has used the checkpoints its offer allows this month, the
+        launch is refused (402 PLAN_LIMIT_REACHED, `params` naming `limit`, `current`, `max`, `plan`) and
+        nothing is opened, until the next month or a higher offer.
       requestBody:
         required: true
         content:
@@ -123,10 +129,9 @@ paths:
       summary: Reads the result of a launch, as Delta-QA decides it
       description: |
         After the close, read it again while `result` is RUNNING. `isNew`: the test had no reference in
-        its environment and its branch. NEW: `isNew`, and its pages have been a reference — saved by
-        `saveNewTests`, or posed as one by a person since —, even replaced by others later. PASSED: no difference, or every difference
-        judged intended. UNRESOLVED: a difference no one has judged yet — or, with `isNew`, pages that
-        await a judgment. REJECTED: a difference judged a bug. FAILED: Delta-QA could not
+        its environment and its branch. NEW: `isNew` — a new test is never a failure of the CI,
+        and a person poses its reference in Delta-QA. PASSED: no difference, or every difference
+        judged intended. UNRESOLVED: a difference no one has judged yet. REJECTED: a difference judged a bug. FAILED: Delta-QA could not
         compare the launch to its end. `comparisonUrl` opens the comparison in Delta-QA, where a person
         judges its differences. A launch of another workspace is unknown (LAUNCH_NOT_FOUND).
       parameters:
@@ -288,6 +293,10 @@ components:
     Browser:
       type: string
       enum: [CHROMIUM]
+    ComparisonBrowser:
+      type: string
+      description: "The browser the pages of a launch are reopened and compared in; absent from a launch: CHROMIUM. The pages are captured by the program, whatever this browser."
+      enum: [CHROMIUM, FIREFOX, WEBKIT]
     ColorScheme:
       type: string
       description: The theme the page is told the person prefers (prefers-color-scheme).
@@ -299,8 +308,8 @@ components:
     Result:
       type: string
       description: |
-        What Delta-QA decided — RUNNING while it compares; NEW without a reference, its pages a reference
-        now; PASSED; UNRESOLVED, a difference not judged or new pages that await a judgment; REJECTED, a
+        What Delta-QA decided — RUNNING while it compares; NEW without a reference, never a failure;
+        PASSED; UNRESOLVED, a difference not judged; REJECTED, a
         difference judged a bug; FAILED, a technical failure.
       enum: [RUNNING, NEW, PASSED, UNRESOLVED, REJECTED, FAILED]
     CommitStatus:
@@ -348,6 +357,8 @@ components:
         - COMMIT_NOT_FOUND
         - LENGTH_REQUIRED
         - COMMIT_REQUIRED
+        - BRANCH_REQUIRED
+        - PLAN_LIMIT_REACHED
     Error:
       type: object
       required: [code, message, params, ticket]
@@ -374,17 +385,17 @@ components:
     OpenLaunchRequest:
       type: object
       additionalProperties: false
-      required: [testKey, testName, environment, commit, saveNewTests]
+      required: [testKey, testName, environment, commit, branch]
       properties:
         appName: { type: string, maxLength: 500, description: "The application of the test; with testKey, what recognises it" }
         testKey: { type: string, maxLength: 500, description: What recognises the test in the workspace }
         testName: { type: string, maxLength: 500, description: The name a test created by this launch takes }
         environment: { $ref: "#/components/schemas/Environment" }
+        browser: { $ref: "#/components/schemas/ComparisonBrowser" }
         commit: { type: string, maxLength: 200, description: "The git commit tested, its hash as the CI gives it; absent or empty is refused (COMMIT_REQUIRED)" }
         tag: { type: string, maxLength: 200, description: "The git tag of the commit tested, if it has one; empty is none" }
-        branch: { type: string, maxLength: 500, description: The branch the launch is filed under }
+        branch: { type: string, maxLength: 500, description: "The branch the launch is filed under, as the CI gives it; absent or empty is refused (BRANCH_REQUIRED)" }
         baseBranch: { type: string, maxLength: 500, description: The branch it falls back on when its own has no reference }
-        saveNewTests: { type: boolean, description: Whether the pages of a new launch become the reference }
     ComparedTo:
       type: object
       required: [from]
@@ -404,7 +415,7 @@ components:
       properties:
         launchId: { type: string }
         result: { $ref: "#/components/schemas/Result" }
-        isNew: { type: boolean, description: "No reference to compare to: a new launch — UNRESOLVED with it awaits a judgment" }
+        isNew: { type: boolean, description: "No reference to compare to: a new launch, its result NEW" }
         comparisonUrl: { type: string, format: uri, description: The comparison of the launch in Delta-QA }
     Sha256:
       type: string
@@ -587,13 +598,14 @@ components:
         result: { $ref: "#/components/schemas/Result" }
     CommitLaunch:
       type: object
-      required: [launchId, testKey, testName, environment, result, isNew, comparisonUrl, steps]
+      required: [launchId, testKey, testName, environment, browser, result, isNew, comparisonUrl, steps]
       properties:
         launchId: { type: string }
         appName: { type: string, description: The application of the test — absent without one }
         testKey: { type: string, description: "What recognises the test, with its application" }
         testName: { type: string, description: The name of the test }
         environment: { $ref: "#/components/schemas/Environment" }
+        browser: { $ref: "#/components/schemas/ComparisonBrowser" }
         branch: { type: string, description: The branch the launch is filed under — absent without one }
         baseBranch: { type: string, description: The branch it falls back on — absent without one }
         result: { $ref: "#/components/schemas/Result" }

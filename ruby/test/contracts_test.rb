@@ -35,7 +35,7 @@ class ContractsTest < Minitest::Test
 
   def test_the_fields_are_the_schemas
     schemas = contract["components"]["schemas"]
-    { "OpenLaunchRequest" => %w[appName testKey testName commit tag branch baseBranch saveNewTests environment],
+    { "OpenLaunchRequest" => %w[appName testKey testName commit tag branch baseBranch browser environment],
       "Environment" => %w[browser width height language timezone colorScheme],
       "CheckRequest" => %w[name url title html engineStyles resources zones],
       "CitedResource" => %w[url method requestBodyHash status contentType sha256],
@@ -84,16 +84,33 @@ class ContractsTest < Minitest::Test
   ENV_OF_A_TEST = { "DELTAQA_API_KEY" => "dqa_test", "DELTAQA_SERVER_URL" => "http://127.0.0.1:9" }.freeze
 
   def test_open_refuses_what_is_not_a_page_of_a_framework
-    error = assert_raises(TypeError) { DeltaQa::Vision.open(Object.new, id: "a", name: "A", commit: "c0ffee", env: ENV_OF_A_TEST) }
+    error = assert_raises(TypeError) { DeltaQa::Vision.open(Object.new, id: "a", name: "A", commit: "c0ffee", branch: "main", env: ENV_OF_A_TEST) }
     assert_includes error.message, "a Selenium driver, a Playwright page, a Ferrum browser or page, a Capybara session or a Watir browser"
   end
 
   def test_a_capybara_session_without_a_browser_is_refused_naming_the_drivers_that_have_one
     require "capybara"
     session = Capybara::Session.new(:rack_test, ->(_env) { [200, {}, ["<p>shop</p>"]] })
-    error = assert_raises(TypeError) { DeltaQa::Vision.open(session, id: "a", name: "A", commit: "c0ffee", env: ENV_OF_A_TEST) }
+    error = assert_raises(TypeError) { DeltaQa::Vision.open(session, id: "a", name: "A", commit: "c0ffee", branch: "main", env: ENV_OF_A_TEST) }
     assert_includes error.message, "rack_test renders no page"
     assert_includes error.message, "Cuprite"
+  end
+
+  def test_a_launch_without_a_branch_is_refused_before_anything_is_sent
+    [nil, ""].each do |branch|
+      error = assert_raises(ArgumentError) { DeltaQa::Vision.open(Object.new, id: "a", name: "A", commit: "c0ffee", branch: branch, env: ENV_OF_A_TEST) }
+      assert_includes error.message, "The setting branch of a Vision test is required, a text that is not empty"
+      assert_includes error.message, "got #{branch.inspect}"
+    end
+    absent = assert_raises(ArgumentError) { DeltaQa::Vision.open(Object.new, id: "a", name: "A", commit: "c0ffee", env: ENV_OF_A_TEST) }
+    assert_includes absent.message, "missing keyword: :branch"
+  end
+
+  def test_a_program_never_saves_the_pages_of_a_new_test_as_its_reference
+    error = assert_raises(ArgumentError) do
+      DeltaQa::Vision.open(Object.new, id: "a", name: "A", commit: "c0ffee", branch: "main", save_new_tests: true, env: ENV_OF_A_TEST)
+    end
+    assert_includes error.message, "save_new_tests"
   end
 
   # --- The page is left as the test found it -------------------------------------------------------------------

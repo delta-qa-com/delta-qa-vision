@@ -40,7 +40,7 @@ def test_the_routes_are_the_contracts():
 
 
 @pytest.mark.parametrize("schema, sent", [
-    ("OpenLaunchRequest", {"appName", "testKey", "testName", "commit", "tag", "branch", "baseBranch", "saveNewTests", "environment"}),
+    ("OpenLaunchRequest", {"appName", "testKey", "testName", "commit", "tag", "branch", "baseBranch", "environment", "browser"}),
     ("Environment", {"browser", "width", "height", "language", "timezone", "colorScheme"}),
     ("CheckRequest", {"name", "url", "title", "html", "engineStyles", "resources", "zones"}),
     ("CitedResource", {"url", "method", "requestBodyHash", "status", "contentType", "sha256"}),
@@ -374,4 +374,23 @@ def test_a_playwright_session_is_detached_when_closed():
 def test_open_refuses_what_is_neither_selenium_nor_playwright_before_reading_the_environment():
     import delta_qa_vision
     with pytest.raises(TypeError, match="a Selenium WebDriver or a Playwright page"):
-        delta_qa_vision.open(object(), delta_qa_vision.VisionSettings(id="t", name="T", commit="c"), {})
+        delta_qa_vision.open(object(), delta_qa_vision.VisionSettings(id="t", name="T", commit="c", branch="main"), {})
+
+
+@pytest.mark.parametrize("branch", [None, ""])
+def test_a_vision_test_without_a_branch_is_refused_with_the_setting_named(branch):
+    import delta_qa_vision
+    with pytest.raises(ValueError, match=f"The setting branch of a Vision test is required, a text that is not empty .*; got {branch!r}$"):
+        delta_qa_vision.VisionSettings(id="t", name="T", commit="c", branch=branch)
+
+
+def test_a_vision_test_with_its_branch_left_out_is_refused():
+    import delta_qa_vision
+    with pytest.raises(TypeError, match="branch"):
+        delta_qa_vision.VisionSettings(id="t", name="T", commit="c")
+
+
+def test_the_settings_are_given_by_their_names():
+    import delta_qa_vision
+    with pytest.raises(TypeError):
+        delta_qa_vision.VisionSettings("t", "T", "c", "main")

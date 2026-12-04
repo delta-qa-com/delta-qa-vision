@@ -11,6 +11,7 @@ use DeltaQa\Vision\ResourceTooLargeException;
 use DeltaQa\Vision\SeleniumPageDriver;
 use DeltaQa\Vision\Size;
 use DeltaQa\Vision\VisionGate;
+use DeltaQa\Vision\VisionSettings;
 use Facebook\WebDriver\Remote\DesiredCapabilities;
 use Facebook\WebDriver\Remote\RemoteExecuteMethod;
 use Facebook\WebDriver\Remote\RemoteTargetLocator;
@@ -56,28 +57,48 @@ final class ContractUnitTest extends TestCase
         self::assertArrayHasKey($method, self::contract()['paths'][$route], "$method $route");
     }
 
-    /** @return array<string, array{string, list<string>}> */
+    /** @return array<string, array{string, list<string>, list<string>}> The schema, the fields the SDK sends, the optional fields it leaves out. */
     public static function schemas(): array
     {
         return [
-            'OpenLaunchRequest' => ['OpenLaunchRequest', ['appName', 'testKey', 'testName', 'commit', 'tag', 'branch', 'baseBranch', 'saveNewTests', 'environment']],
-            'Environment' => ['Environment', ['browser', 'width', 'height', 'language', 'timezone', 'colorScheme']],
-            'CheckRequest' => ['CheckRequest', ['name', 'url', 'title', 'html', 'engineStyles', 'resources', 'zones']],
-            'CitedResource' => ['CitedResource', ['url', 'method', 'requestBodyHash', 'status', 'contentType', 'sha256']],
-            'DeclareResourcesRequest' => ['DeclareResourcesRequest', ['sha256']],
+            'OpenLaunchRequest' => ['OpenLaunchRequest', ['appName', 'testKey', 'testName', 'commit', 'tag', 'branch', 'baseBranch', 'environment'], ['browser']],
+            'Environment' => ['Environment', ['browser', 'width', 'height', 'language', 'timezone', 'colorScheme'], []],
+            'CheckRequest' => ['CheckRequest', ['name', 'url', 'title', 'html', 'engineStyles', 'resources', 'zones'], []],
+            'CitedResource' => ['CitedResource', ['url', 'method', 'requestBodyHash', 'status', 'contentType', 'sha256'], []],
+            'DeclareResourcesRequest' => ['DeclareResourcesRequest', ['sha256'], []],
         ];
     }
 
-    /** @param list<string> $sent */
+    /** @param list<string> $sent @param list<string> $leftOut */
     #[DataProvider('schemas')]
-    public function testTheFieldsAreTheSchemas(string $schema, array $sent): void
+    public function testTheFieldsAreTheSchemas(string $schema, array $sent, array $leftOut): void
     {
         $read = self::contract()['components']['schemas'][$schema];
         $properties = array_keys($read['properties']);
+        $known = array_merge($sent, $leftOut);
         sort($properties);
-        sort($sent);
-        self::assertSame($sent, $properties);
+        sort($known);
+        self::assertSame($known, $properties);
         self::assertSame([], array_diff($read['required'] ?? [], $sent));
+    }
+
+    /** @return array<string, array{string|false|null, string}> */
+    public static function branchesRefused(): array
+    {
+        return ['absent' => [null, 'got null'], 'an unset variable' => [false, 'got false'], 'empty' => ['', 'got an empty text']];
+    }
+
+    #[DataProvider('branchesRefused')]
+    public function testATestWithoutABranchIsRefusedBeforeAnythingIsSent(string|false|null $branch, string $got): void
+    {
+        try {
+            new VisionSettings(id: 'checkout', name: 'Checkout', commit: 'c0ffee', branch: $branch);
+            self::fail('a test without a branch');
+        } catch (\InvalidArgumentException $refused) {
+            self::assertStringContainsString('The setting branch of a Vision test is required, a text that is not empty', $refused->getMessage());
+            self::assertStringEndsWith($got, $refused->getMessage());
+        }
+        self::assertSame('main', (new VisionSettings(id: 'checkout', name: 'Checkout', commit: 'c0ffee', branch: 'main'))->branch);
     }
 
     public function testThePackageCarriesTheCaptureScript(): void

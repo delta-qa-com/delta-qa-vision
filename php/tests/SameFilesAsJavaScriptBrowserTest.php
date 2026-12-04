@@ -85,7 +85,7 @@ final class SameFilesAsJavaScriptBrowserTest extends TestCase
         self::$driver->get(self::$shop);
         self::$driver->executeScript("document.getElementById('name').value = 'Ada'");
 
-        $vision = Vision::open(self::$driver, new VisionSettings(id: 'shop', name: 'Shop', commit: 'c0ffee'), self::env());
+        $vision = Vision::open(self::$driver, new VisionSettings(id: 'shop', name: 'Shop', commit: 'c0ffee', branch: 'main'), self::env());
         $vision->check('Shop', new CheckSettings(ignore: ['#now']));
         $results = $vision->close();
 
@@ -107,7 +107,7 @@ final class SameFilesAsJavaScriptBrowserTest extends TestCase
         self::$driver->get(self::$shop);
         self::$driver->switchTo()->frame(0);
         try {
-            Vision::open(self::$driver, new VisionSettings(id: 'frame', name: 'Frame', commit: 'c0ffee'), self::env());
+            Vision::open(self::$driver, new VisionSettings(id: 'frame', name: 'Frame', commit: 'c0ffee', branch: 'main'), self::env());
             self::fail('a check from a frame');
         } catch (\LogicException $refused) {
             self::assertStringContainsString('check from the top document', $refused->getMessage());

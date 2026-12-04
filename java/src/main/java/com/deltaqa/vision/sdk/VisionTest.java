@@ -13,7 +13,7 @@ import java.util.Set;
  */
 public final class VisionTest implements AutoCloseable {
 
-    /** The results that pass a test: a reference set, or the same page as the reference. */
+    /** The results that pass a test: a new test, without a reference yet, or the same page as the reference. */
     private static final Set<String> PASSING = Set.of("NEW", "PASSED");
 
     private final PageDriver driver;

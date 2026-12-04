@@ -55,11 +55,12 @@ class ContractUnitTest {
     @DisplayName("the fields the SDK sends are those of the schemas, their required ones included")
     void theFieldsAreTheSchemas() throws IOException {
         JsonNode schemas = yaml().path("components").path("schemas");
-        assertFields(schemas.path("OpenLaunchRequest"), Set.of("appName", "testKey", "testName", "commit", "tag", "branch", "baseBranch", "saveNewTests", "environment"));
-        assertFields(schemas.path("Environment"), Set.of("browser", "width", "height", "language", "timezone", "colorScheme"));
-        assertFields(schemas.path("CheckRequest"), Set.of("name", "url", "title", "html", "engineStyles", "resources", "zones"));
-        assertFields(schemas.path("CitedResource"), Set.of("url", "method", "requestBodyHash", "status", "contentType", "sha256"));
-        assertFields(schemas.path("DeclareResourcesRequest"), Set.of("sha256"));
+        assertFields(schemas.path("OpenLaunchRequest"), Set.of("appName", "testKey", "testName", "commit", "tag", "branch", "baseBranch", "environment"),
+                Set.of("browser"));
+        assertFields(schemas.path("Environment"), Set.of("browser", "width", "height", "language", "timezone", "colorScheme"), Set.of());
+        assertFields(schemas.path("CheckRequest"), Set.of("name", "url", "title", "html", "engineStyles", "resources", "zones"), Set.of());
+        assertFields(schemas.path("CitedResource"), Set.of("url", "method", "requestBodyHash", "status", "contentType", "sha256"), Set.of());
+        assertFields(schemas.path("DeclareResourcesRequest"), Set.of("sha256"), Set.of());
     }
 
     @Test
@@ -69,11 +70,16 @@ class ContractUnitTest {
         assertThat(CaptureScript.source()).isEqualTo(Files.readString(CAPTURE));
     }
 
-    /** The properties of {@code schema} are those the SDK sends, and every required one is among them. */
-    private static void assertFields(JsonNode schema, Set<String> sent) {
+    /**
+     * The properties of {@code schema} are those the SDK sends and those it leaves out on purpose, every
+     * one left out optional, and every required one among those sent.
+     */
+    private static void assertFields(JsonNode schema, Set<String> sent, Set<String> notSent) {
         Set<String> properties = new HashSet<>();
         schema.path("properties").fieldNames().forEachRemaining(properties::add);
-        assertThat(properties).as("the properties of the schema").containsExactlyInAnyOrderElementsOf(sent);
+        Set<String> known = new HashSet<>(sent);
+        known.addAll(notSent);
+        assertThat(properties).as("the properties of the schema").containsExactlyInAnyOrderElementsOf(known);
         schema.path("required").forEach(required -> assertThat(sent).contains(required.asText()));
     }
 

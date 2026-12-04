@@ -1,6 +1,6 @@
 """Delta-QA Vision for Python: a Selenium or Playwright test (Chrome, Chromium, Edge) sends its pages to Delta-QA and reads the verdict.
 
-    with delta_qa_vision.open(driver_or_page, VisionSettings(id="checkout", name="Checkout", commit=sha)) as vision:
+    with delta_qa_vision.open(driver_or_page, VisionSettings(id="checkout", name="Checkout", commit=sha, branch=branch)) as vision:
         vision.check("Cart", CheckSettings(ignore=["#now"]))
 """
 
@@ -35,24 +35,28 @@ def _require_text(value: Any, setting: str, optional: bool = False) -> None:
         raise ValueError(f"The setting {setting} of a Vision test is a text that is not empty{none}")
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class VisionSettings:
-    """A Vision test: its id (its reference across runs), its name, the commit it tests; its tag, branch and base branch."""
+    """A Vision test: its id (its reference across runs), its name, the commit and the branch it tests; its tag and base branch.
+
+    Every setting is given by its name: two texts side by side, such as the tag and the branch, are never taken one for the other."""
 
     id: str
     name: str
     commit: str
+    branch: str
     tag: Optional[str] = None
-    branch: Optional[str] = None
     base_branch: Optional[str] = None
     app: Optional[str] = None
     sizes: Optional[Sequence[Size]] = None
-    save_new_tests: bool = True
 
     def __post_init__(self) -> None:
         for setting in ("id", "name", "commit"):
             _require_text(getattr(self, setting), setting)
-        for setting in ("tag", "branch", "base_branch", "app"):
+        if not isinstance(self.branch, str) or self.branch == "":
+            raise ValueError("The setting branch of a Vision test is required, a text that is not empty — the branch tested, "
+                             f"e.g. GITHUB_HEAD_REF or GITHUB_REF_NAME, CI_COMMIT_BRANCH; got {self.branch!r}")
+        for setting in ("tag", "base_branch", "app"):
             _require_text(getattr(self, setting), setting, optional=True)
         if self.sizes is not None:
             object.__setattr__(self, "sizes", tuple(self.sizes))
@@ -90,11 +94,10 @@ def open(driver, settings: VisionSettings, env: Optional[Mapping[str, str]] = No
     request = {}
     if settings.app is not None:
         request["appName"] = settings.app
-    request.update(testKey=settings.id, testName=settings.name, commit=settings.commit)
-    for key, value in (("tag", settings.tag), ("branch", settings.branch), ("baseBranch", settings.base_branch)):
+    request.update(testKey=settings.id, testName=settings.name, commit=settings.commit, branch=settings.branch)
+    for key, value in (("tag", settings.tag), ("baseBranch", settings.base_branch)):
         if value is not None:
             request[key] = value
-    request["saveNewTests"] = settings.save_new_tests
     return VisionTest(page, Launches.open(gate, page, request, settings.sizes), settings.name, settings.commit)
 
 

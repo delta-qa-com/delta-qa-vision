@@ -1,13 +1,17 @@
 namespace DeltaQa.Vision;
 
-/// <summary>A Vision test: its id (its reference across runs), its name, the commit it tests; its tag, branch and base branch.</summary>
+/// <summary>A Vision test: its id (its reference across runs), its name, the commit and the branch it tests; its tag and base branch.</summary>
 public sealed record VisionSettings
 {
-    public VisionSettings(string id, string name, string commit)
+    public VisionSettings(string id, string name, string commit, string branch)
     {
         Id = RequireText(id, nameof(Id));
         Name = RequireText(name, nameof(Name));
         Commit = RequireText(commit, nameof(Commit));
+        Branch = string.IsNullOrEmpty(branch)
+            ? throw new ArgumentException("The setting Branch of a Vision test is required, a text that is not empty — the branch tested, "
+                                          + $"e.g. GITHUB_HEAD_REF or CI_COMMIT_BRANCH; got {(branch is null ? "null" : "an empty text")}")
+            : branch;
     }
 
     public string Id { get; }
@@ -20,9 +24,8 @@ public sealed record VisionSettings
 
     public string? Tag { get => _tag; init => _tag = OptionalText(value, nameof(Tag)); }
 
-    private readonly string? _branch;
-
-    public string? Branch { get => _branch; init => _branch = OptionalText(value, nameof(Branch)); }
+    /// <summary>The branch the launch is filed under, as the CI gives it; the build of a tag or a detached commit names the branch it is built for.</summary>
+    public string Branch { get; }
 
     private readonly string? _baseBranch;
 
@@ -34,8 +37,6 @@ public sealed record VisionSettings
 
     /// <summary>One launch per size; none declared, the page is taken at its own size.</summary>
     public IReadOnlyList<Size>? Sizes { get; init; }
-
-    public bool SaveNewTests { get; init; } = true;
 
     private static string RequireText(string value, string setting) =>
         string.IsNullOrEmpty(value) ? throw new ArgumentException($"The setting {setting} of a Vision test is a text that is not empty") : value;

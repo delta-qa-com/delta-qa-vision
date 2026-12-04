@@ -40,7 +40,8 @@ settings = VisionSettings(
     id="checkout",
     name="Checkout",
     commit=os.environ["GITHUB_SHA"],
-    branch=os.environ.get("GITHUB_HEAD_REF") or None,
+    # GitHub Actions; under GitLab CI: CI_MERGE_REQUEST_SOURCE_BRANCH_NAME, else CI_COMMIT_BRANCH
+    branch=os.environ.get("GITHUB_HEAD_REF") or (os.environ["GITHUB_REF_NAME"] if os.environ["GITHUB_REF_TYPE"] == "branch" else None),
     base_branch=os.environ.get("GITHUB_BASE_REF") or None,
 )
 with delta_qa_vision.open(driver, settings) as vision:
@@ -68,7 +69,8 @@ from delta_qa_vision import CheckSettings, VisionSettings
 
 
 def test_cart(page):  # the page fixture of pytest-playwright
-    settings = VisionSettings(id="cart", name="Cart", commit=os.environ["GITHUB_SHA"])
+    settings = VisionSettings(id="cart", name="Cart", commit=os.environ["GITHUB_SHA"],
+                              branch=os.environ.get("GITHUB_HEAD_REF") or os.environ["GITHUB_REF_NAME"])  # the run of a branch
     with delta_qa_vision.open(page, settings) as vision:
         page.goto("https://shop.example/cart")
         vision.check("Cart", CheckSettings(ignore=["#now", page.get_by_test_id("advert")]))
@@ -82,7 +84,7 @@ Only the sync API is supported: a page of `playwright.async_api` is refused when
 
 ## Settings
 
-`VisionSettings` takes these settings; `sizes` is a list of `Size(width, height)`:
+`VisionSettings` takes these settings, each by its name; `sizes` is a list of `Size(width, height)`:
 
 | Setting | Meaning |
 |---|---|
@@ -90,13 +92,12 @@ Only the sync API is supported: a page of `playwright.async_api` is refused when
 | `name` | The name Delta-QA shows the test under |
 | `commit` | **Required**: the git commit tested, its hash as the CI gives it |
 | `tag` | The git tag of the commit, shown beside it; `None` when the commit has none — the common case |
-| `branch` | The branch of the launch; `None` when the run is on no branch (the build of a tag, a detached commit) |
+| `branch` | **Required**: the branch of the launch, as the CI gives it — never `None`: the build of a tag or of a detached commit names the branch it is built for |
 | `base_branch` | The branch whose reference is used while the branch has none — the target of a pull or merge request; `None` without one. Equal to the branch, it is not sent |
 | `app` | The application of the test, a label; optional |
 | `sizes` | The sizes the page is taken at: one launch per size, the page resized in the test's browser at each check and given back its size, its resources sent once; without it, the page's own size |
-| `save_new_tests` | Whether the pages of a new test become its reference (result `NEW`); true when absent, false to judge them first (`UNRESOLVED`) |
 
-A setting given as an empty text is refused when the test opens, and nothing is sent.
+A required setting left out, or a setting given as an empty text, is refused when the test opens, and nothing is sent.
 
 ## Demo
 
@@ -109,7 +110,7 @@ The [GoodDeal practice tests](https://github.com/delta-qa-com/gooddeal-practice-
 
 ## The commit, the tag and the branches
 
-The SDK reads neither git nor your CI: give it the values of the run, read in the variables of your CI. `commit` is required; the others are absent (``None``) when they do not exist.
+The SDK reads neither git nor your CI: give it the values of the run, read in the variables of your CI. `commit` and `branch` are required; the tag and the base branch are absent (``None``) when they do not exist.
 
 | CI | commit | tag | branch | base branch |
 |---|---|---|---|---|
@@ -118,7 +119,7 @@ The SDK reads neither git nor your CI: give it the values of the run, read in th
 | Bitbucket Pipelines | `BITBUCKET_COMMIT` | `BITBUCKET_TAG` | `BITBUCKET_BRANCH` | `BITBUCKET_PR_DESTINATION_BRANCH` |
 | Azure Pipelines | `BUILD_SOURCEVERSION` | `BUILD_SOURCEBRANCH` of the form `refs/tags/…` | `SYSTEM_PULLREQUEST_SOURCEBRANCH`, without its `refs/heads/`, else `BUILD_SOURCEBRANCH` of the form `refs/heads/…` | `SYSTEM_PULLREQUEST_TARGETBRANCH`, without its `refs/heads/` |
 
-Machines that run the same suite in parallel share one commit by giving the same text.
+The build of a tag or of a detached commit has no branch variable: give the branch it is built for. Machines that run the same suite in parallel share one commit by giving the same text.
 
 ## Browsers
 
@@ -142,7 +143,7 @@ vision.check("Cart", CheckSettings(ignore=["#now"], region="main"))
 
 | Result | The test |
 |---|---|
-| `NEW` | Passes: the pages became the reference of a new test |
+| `NEW` | Passes: a new test, without a reference — a new test is never a failure; a person poses its reference in Delta-QA |
 | `PASSED` | Passes: the same pages as the reference |
 | `UNRESOLVED` | Fails: a difference waits for a person's judgment — the message gives the link of the commit in Delta-QA |
 | `REJECTED` | Fails: a difference was judged a bug |
@@ -155,7 +156,7 @@ A second call to `close()` gives the same results, or the same failure, without 
 | Error | When |
 |---|---|
 | `DeltaQaConfigurationError` | A variable is missing or wrong; the error names it |
-| `DeltaQaApiError` | Delta-QA refused a request: its code names the cause (e.g. `API_KEY_INVALID`, `INSUFFICIENT_ROLE`, `LAUNCH_CLOSED`), its ticket names the occurrence — quote it to the support |
+| `DeltaQaApiError` | Delta-QA refused a request: its code names the cause (e.g. `API_KEY_INVALID`, `INSUFFICIENT_ROLE`, `LAUNCH_CLOSED`, `PLAN_LIMIT_REACHED`), its ticket names the occurrence — quote it to the support |
 | `DeltaQaUnreachableError` | No answer came from the server; the cause says what the network said |
 | `UnsupportedBrowserError` | The browser is not Chrome, Chromium or Edge; nothing is opened |
 | `UnsupportedDensityError` | The page is shown at a device pixel ratio other than 1 |

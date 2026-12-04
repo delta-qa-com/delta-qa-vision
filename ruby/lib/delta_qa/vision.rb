@@ -23,16 +23,16 @@ module DeltaQa
     # Opens a Vision test on the page the test holds — a Selenium driver, a Playwright page, a Ferrum browser or page, a
     # Capybara session, a Watir browser: one launch per size, the page at its own size when none is declared. With a
     # block, the test is closed when the block returns, and its results are returned.
-    def self.open(driver, id:, name:, commit:, tag: nil, branch: nil, base_branch: nil, app: nil, sizes: nil, save_new_tests: true, env: ENV)
+    def self.open(driver, id:, name:, commit:, branch:, tag: nil, base_branch: nil, app: nil, sizes: nil, env: ENV)
       { "id" => id, "name" => name, "commit" => commit }.each { |setting, value| require_text(value, setting) }
-      { "tag" => tag, "branch" => branch, "base_branch" => base_branch, "app" => app }.each { |setting, value| require_text(value, setting) unless value.nil? }
+      require_branch(branch)
+      { "tag" => tag, "base_branch" => base_branch, "app" => app }.each { |setting, value| require_text(value, setting) unless value.nil? }
       gate = Gate.from_environment(env)
       page = page_driver(driver)
       request = {}
       request["appName"] = app unless app.nil?
-      request.merge!("testKey" => id, "testName" => name, "commit" => commit)
-      { "tag" => tag, "branch" => branch, "baseBranch" => base_branch }.each { |key, value| request[key] = value unless value.nil? }
-      request["saveNewTests"] = save_new_tests
+      request.merge!("testKey" => id, "testName" => name, "commit" => commit, "branch" => branch)
+      { "tag" => tag, "baseBranch" => base_branch }.each { |key, value| request[key] = value unless value.nil? }
       test = Test.new(page, Relay::Launches.open(gate, page, request, sizes&.to_a), name, commit)
       return test unless block_given?
       yield test
@@ -59,7 +59,15 @@ module DeltaQa
     def self.require_text(value, setting)
       raise ArgumentError, "The setting #{setting} of a Vision test is a text that is not empty" unless value.is_a?(String) && !value.empty?
     end
-    private_class_method :require_text
+
+    # A launch is always under a branch: the build of a tag or of a detached commit names the branch it is built for.
+    def self.require_branch(value)
+      return if value.is_a?(String) && !value.empty?
+
+      raise ArgumentError, "The setting branch of a Vision test is required, a text that is not empty — the branch tested, " \
+                           "e.g. GITHUB_HEAD_REF or CI_COMMIT_BRANCH; got #{value.inspect}"
+    end
+    private_class_method :require_text, :require_branch
 
     # An open Vision test: its checks, then its close, which waits for the verdict and raises when a launch is not passed.
     class Test

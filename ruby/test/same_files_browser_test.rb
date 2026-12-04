@@ -194,7 +194,7 @@ class SameFilesBrowserTest < Minitest::Test
     driver = self.class.selenium
     driver.navigate.to(URL)
     driver.switch_to.frame(0)
-    error = assert_raises(RuntimeError) { DeltaQa::Vision.open(driver, id: "frame", name: "Frame", commit: "c0ffee", env: @env) }
+    error = assert_raises(RuntimeError) { DeltaQa::Vision.open(driver, id: "frame", name: "Frame", commit: "c0ffee", branch: "main", env: @env) }
     assert_includes error.message, "check from the top document"
   ensure
     driver&.switch_to&.default_content
@@ -327,12 +327,15 @@ class SameFilesBrowserTest < Minitest::Test
   # Checks the page the test holds, #now left out by the zone given, and compares what was sent with what the
   # JavaScript SDK sends of the same page at the same size: the check sent.
   def checked(held, ignored, size: nil)
-    results = DeltaQa::Vision.open(held, id: "shop", name: "Shop", commit: "c0ffee", env: @env, sizes: size && [size]) do |vision|
+    results = DeltaQa::Vision.open(held, id: "shop", name: "Shop", commit: "c0ffee", branch: "main", env: @env, sizes: size && [size]) do |vision|
       vision.check("Shop", ignore: [ignored])
     end
 
     assert_equal ["NEW"], results.launches.map(&:result)
-    opened = only("POST", "/api/vision/v1/launches")["environment"]
+    launch = only("POST", "/api/vision/v1/launches")
+    assert_equal "main", launch["branch"]
+    refute launch.key?("saveNewTests"), "a program never poses the reference"
+    opened = launch["environment"]
     assert_equal size.nil? ? WINDOW : [size.width, size.height], [opened["width"], opened["height"]]
     check = only("POST", "/api/vision/v1/launches/l1/checks")
     reference = self.class.taken_by_javascript(opened["width"], opened["height"])

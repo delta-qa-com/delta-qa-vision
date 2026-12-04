@@ -43,14 +43,14 @@ internal sealed class VisionRun
         request["testKey"] = settings.Id;
         request["testName"] = settings.Name;
         request["commit"] = settings.Commit;
-        foreach ((string key, string? value) in new[] { ("tag", settings.Tag), ("branch", settings.Branch), ("baseBranch", settings.BaseBranch) })
+        request["branch"] = settings.Branch;
+        foreach ((string key, string? value) in new[] { ("tag", settings.Tag), ("baseBranch", settings.BaseBranch) })
         {
             if (value is not null)
             {
                 request[key] = value;
             }
         }
-        request["saveNewTests"] = settings.SaveNewTests;
         return new VisionRun(page, await Relay.Launches.OpenAsync(gate, page, request, settings.Sizes), settings.Name, settings.Commit);
     }
 

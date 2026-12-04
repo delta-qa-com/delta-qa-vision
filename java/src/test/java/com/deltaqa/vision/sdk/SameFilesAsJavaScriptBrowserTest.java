@@ -107,7 +107,7 @@ class SameFilesAsJavaScriptBrowserTest {
         Map<String, String> env = Map.of("DELTAQA_API_KEY", "dqa_test", "DELTAQA_SERVER_URL", "http://127.0.0.1:" + gate.getAddress().getPort());
 
         VisionResults results;
-        try (VisionTest vision = Vision.open(driver, VisionSettings.of("shop", "Shop", "c0ffee", null, null, null), env)) {
+        try (VisionTest vision = Vision.open(driver, VisionSettings.of("shop", "Shop", "c0ffee", null, "main", null), env)) {
             vision.check("Shop", CheckSettings.ignore("#now"));
             results = vision.results();
         }
@@ -128,7 +128,7 @@ class SameFilesAsJavaScriptBrowserTest {
             page.evaluate("() => { document.getElementById('name').value = 'Ada'; }");
 
             VisionResults results;
-            try (VisionTest vision = PlaywrightVision.open(page, VisionSettings.of("shop", "Shop", "c0ffee", null, null, null), env)) {
+            try (VisionTest vision = PlaywrightVision.open(page, VisionSettings.of("shop", "Shop", "c0ffee", null, "main", null), env)) {
                 vision.check("Shop", CheckSettings.ignore(page.locator("#now")));
                 results = vision.results();
             }
@@ -156,7 +156,7 @@ class SameFilesAsJavaScriptBrowserTest {
         driver.switchTo().frame(0);
         try {
             Map<String, String> env = Map.of("DELTAQA_API_KEY", "dqa_test", "DELTAQA_SERVER_URL", "http://127.0.0.1:" + gate.getAddress().getPort());
-            assertThatThrownBy(() -> Vision.open(driver, VisionSettings.of("frame", "Frame", "c0ffee", null, null, null), env))
+            assertThatThrownBy(() -> Vision.open(driver, VisionSettings.of("frame", "Frame", "c0ffee", null, "main", null), env))
                     .hasMessageContaining("check from the top document");
         } finally {
             driver.switchTo().defaultContent();

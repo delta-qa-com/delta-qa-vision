@@ -40,9 +40,10 @@ Without a key, opening a test fails and names the variable to set. The key is se
 ```ruby
 require "delta_qa/vision"
 
+branch = ENV["GITHUB_HEAD_REF"].to_s.empty? ? ENV["GITHUB_REF_NAME"] : ENV["GITHUB_HEAD_REF"]
 DeltaQa::Vision.open(driver, id: "checkout", name: "Checkout",
                      commit: ENV.fetch("GITHUB_SHA"),
-                     branch: ENV["GITHUB_HEAD_REF"].to_s.empty? ? nil : ENV["GITHUB_HEAD_REF"],
+                     branch: branch,
                      base_branch: ENV["GITHUB_BASE_REF"].to_s.empty? ? nil : ENV["GITHUB_BASE_REF"]) do |vision|
   driver.navigate.to("https://shop.example/cart")
   vision.check("Cart")
@@ -62,13 +63,12 @@ With a block, the test is closed when the block returns, and `open` returns its 
 | `name:` | The name Delta-QA shows the test under |
 | `commit:` | **Required**: the git commit tested, its hash as the CI gives it |
 | `tag:` | The git tag of the commit, shown beside it; `nil` when the commit has none — the common case |
-| `branch:` | The branch of the launch; `nil` when the run is on no branch (the build of a tag, a detached commit) |
+| `branch:` | **Required**: the branch of the launch, as the CI gives it — never `nil`: the build of a tag or of a detached commit names the branch it is built for |
 | `base_branch:` | The branch whose reference is used while the branch has none — the target of a pull or merge request; `nil` without one. Equal to the branch, it is not sent |
 | `app:` | The application of the test, a label; optional |
 | `sizes:` | The sizes the page is taken at: one launch per size, the page resized in the test's browser at each check and given back its size, its resources sent once; without it, the page's own size |
-| `save_new_tests:` | Whether the pages of a new test become its reference (result `NEW`); true when absent, false to judge them first (`UNRESOLVED`) |
 
-A setting given as an empty text is refused when the test opens, and nothing is sent.
+A setting given as an empty text, or a `branch:` absent or `nil`, is refused with an `ArgumentError` when the test opens, and nothing is sent.
 
 ## Demo
 
@@ -84,7 +84,7 @@ The [GoodDeal practice tests](https://github.com/delta-qa-com/gooddeal-practice-
 
 ## The commit, the tag and the branches
 
-The SDK reads neither git nor your CI: give it the values of the run, read in the variables of your CI. `commit` is required; the others are absent (``nil``) when they do not exist.
+The SDK reads neither git nor your CI: give it the values of the run, read in the variables of your CI. `commit` and `branch` are required; the tag and the base branch are absent (`nil`) when they do not exist.
 
 | CI | commit | tag | branch | base branch |
 |---|---|---|---|---|
@@ -113,7 +113,7 @@ vision.check("Cart", ignore: ["#now"], region: "main")
 
 ## Frameworks
 
-`DeltaQa::Vision.open` takes the object your test holds, and recognises its framework by it. Anything else is refused with a `TypeError`.
+`DeltaQa::Vision.open` takes the object your test holds, and recognises its framework by it. Anything else is refused with a `TypeError`. In the examples below, `branch` is the branch of the run, read as in [The commit, the tag and the branches](#the-commit-the-tag-and-the-branches).
 
 ### Selenium
 
@@ -121,7 +121,7 @@ Pass the `Selenium::WebDriver::Driver` (`Selenium::WebDriver.for(:chrome)`, `(:e
 
 ```ruby
 driver = Selenium::WebDriver.for(:chrome, options: Selenium::WebDriver::Chrome::Options.new(args: ["--headless=new"]))
-DeltaQa::Vision.open(driver, id: "cart", name: "Cart", commit: ENV.fetch("GITHUB_SHA")) do |vision|
+DeltaQa::Vision.open(driver, id: "cart", name: "Cart", commit: ENV.fetch("GITHUB_SHA"), branch: branch) do |vision|
   driver.navigate.to("https://shop.example/cart")
   vision.check("Cart", ignore: ["#now", { id: "advert" }, driver.find_element(css: "aside")])
 end
@@ -140,7 +140,7 @@ RSpec.describe "Cart" do
     Playwright.create(playwright_cli_executable_path: "npx playwright") do |playwright|
       playwright.chromium.launch(channel: "chrome") do |browser|
         page = browser.new_page(viewport: { width: 1280, height: 720 })
-        DeltaQa::Vision.open(page, id: "cart", name: "Cart", commit: ENV.fetch("GITHUB_SHA")) do |vision|
+        DeltaQa::Vision.open(page, id: "cart", name: "Cart", commit: ENV.fetch("GITHUB_SHA"), branch: branch) do |vision|
           page.goto("https://shop.example/cart")
           vision.check("Cart", ignore: [page.locator("#now")])
         end
@@ -161,7 +161,7 @@ Pass the `Ferrum::Browser` — the SDK follows the page it shows — or one `Fer
 class CartTest < Minitest::Test
   def test_the_cart_looks_as_it_did
     browser = Ferrum::Browser.new(window_size: [1280, 720], timeout: 30)
-    DeltaQa::Vision.open(browser, id: "cart", name: "Cart", commit: ENV.fetch("GITHUB_SHA")) do |vision|
+    DeltaQa::Vision.open(browser, id: "cart", name: "Cart", commit: ENV.fetch("GITHUB_SHA"), branch: branch) do |vision|
       browser.go_to("https://shop.example/cart")
       vision.check("Cart", ignore: [browser.at_css("#now"), { xpath: "//aside" }])
     end
@@ -184,7 +184,7 @@ Capybara.javascript_driver = :cuprite
 
 RSpec.describe "Cart", type: :feature, js: true do
   it "looks as it did" do
-    DeltaQa::Vision.open(page, id: "cart", name: "Cart", commit: ENV.fetch("GITHUB_SHA")) do |vision|
+    DeltaQa::Vision.open(page, id: "cart", name: "Cart", commit: ENV.fetch("GITHUB_SHA"), branch: branch) do |vision|
       visit "/cart"
       vision.check("Cart", ignore: [find("#now")], region: "main")
     end
@@ -203,7 +203,7 @@ Pass the `Watir::Browser`, under Chrome or Edge.
 class CartTest < Minitest::Test
   def test_the_cart_looks_as_it_did
     browser = Watir::Browser.new(:chrome, options: { args: ["--headless=new"] })
-    DeltaQa::Vision.open(browser, id: "cart", name: "Cart", commit: ENV.fetch("GITHUB_SHA")) do |vision|
+    DeltaQa::Vision.open(browser, id: "cart", name: "Cart", commit: ENV.fetch("GITHUB_SHA"), branch: branch) do |vision|
       browser.goto("https://shop.example/cart")
       vision.check("Cart", ignore: [browser.element(id: "now")])
     end
@@ -221,7 +221,7 @@ A zone is a CSS selector, a Watir element (`browser.element(id: "now")`, `browse
 
 | Result | The test |
 |---|---|
-| `NEW` | Passes: the pages became the reference of a new test |
+| `NEW` | Passes: a new test, without a reference — never a failure; a person poses its reference in Delta-QA |
 | `PASSED` | Passes: the same pages as the reference |
 | `UNRESOLVED` | Fails: a difference waits for a person's judgment — the message gives the link of the commit in Delta-QA |
 | `REJECTED` | Fails: a difference was judged a bug |
@@ -234,7 +234,7 @@ A second call to `close` gives the same results, or the same failure, without as
 | Error | When |
 |---|---|
 | `DeltaQa::Vision::ConfigurationError` | A variable is missing or wrong; the error names it |
-| `DeltaQa::Vision::ApiError` | Delta-QA refused a request: its code names the cause (e.g. `API_KEY_INVALID`, `INSUFFICIENT_ROLE`, `LAUNCH_CLOSED`), its ticket names the occurrence — quote it to the support |
+| `DeltaQa::Vision::ApiError` | Delta-QA refused a request: its code names the cause (e.g. `API_KEY_INVALID`, `INSUFFICIENT_ROLE`, `LAUNCH_CLOSED`, `PLAN_LIMIT_REACHED` once the checkpoints of the month are used), its ticket names the occurrence — quote it to the support |
 | `DeltaQa::Vision::UnreachableError` | No answer came from the server; the cause says what the network said |
 | `DeltaQa::Vision::UnsupportedBrowserError` | The browser is not Chrome, Chromium or Edge; nothing is opened |
 | `DeltaQa::Vision::UnsupportedDensityError` | The page is shown at a device pixel ratio other than 1 |

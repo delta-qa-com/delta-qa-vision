@@ -158,7 +158,7 @@ def test_a_check_on_selenium_sends_what_the_javascript_sdk_sends_on_playwright(s
     driver.execute_script("document.getElementById('name').value = 'Ada'")
     env = {"DELTAQA_API_KEY": "dqa_test", "DELTAQA_SERVER_URL": f"http://127.0.0.1:{gate.server.server_port}"}
 
-    with delta_qa_vision.open(driver, VisionSettings(id="shop", name="Shop", commit="c0ffee"), env) as vision:
+    with delta_qa_vision.open(driver, VisionSettings(id="shop", name="Shop", commit="c0ffee", branch="main"), env) as vision:
         vision.check("Shop", CheckSettings(ignore=["#now"]))
     results = vision.close()
 
@@ -181,7 +181,7 @@ def test_a_check_from_a_frame_is_refused_naming_how_to_come_back(site, driver):
     try:
         env = {"DELTAQA_API_KEY": "dqa_test", "DELTAQA_SERVER_URL": f"http://127.0.0.1:{gate.server.server_port}"}
         with pytest.raises(RuntimeError, match="check from the top document"):
-            delta_qa_vision.open(driver, VisionSettings(id="frame", name="Frame", commit="c0ffee"), env)
+            delta_qa_vision.open(driver, VisionSettings(id="frame", name="Frame", commit="c0ffee", branch="main"), env)
     finally:
         driver.switch_to.default_content()
         gate.server.shutdown()
@@ -244,14 +244,16 @@ def test_a_check_on_playwright_sends_what_the_javascript_sdk_sends_on_playwright
     gate = LocalDeltaQa()
     opened_shop(page, site)
     try:
-        with delta_qa_vision.open(page, VisionSettings(id="shop", name="Shop", commit="c0ffee"), gate.env()) as vision:
+        with delta_qa_vision.open(page, VisionSettings(id="shop", name="Shop", commit="c0ffee", branch="main"), gate.env()) as vision:
             vision.check("Shop", CheckSettings(ignore=["#now"]))
         results = vision.close()
     finally:
         gate.server.shutdown()
 
     assert [launch.result for launch in results.launches] == ["NEW"]
-    opened = gate.only("POST", "/api/vision/v1/launches")["environment"]
+    launch = gate.only("POST", "/api/vision/v1/launches")
+    assert launch["branch"] == "main"
+    opened = launch["environment"]
     assert (opened["width"], opened["height"], opened["browser"]) == (1280, 720, "CHROMIUM")
     check = gate.only("POST", "/api/vision/v1/launches/l1/checks")
     reference = taken_by_javascript(site, 1280, 720)
@@ -270,7 +272,7 @@ def test_a_zone_is_a_selector_a_locator_or_an_element_handle(site, page):
     opened_shop(page, site)
     handle = page.query_selector("#now")
     try:
-        with delta_qa_vision.open(page, VisionSettings(id="zones", name="Zones", commit="c0ffee"), gate.env()) as vision:
+        with delta_qa_vision.open(page, VisionSettings(id="zones", name="Zones", commit="c0ffee", branch="main"), gate.env()) as vision:
             vision.check("Selector", CheckSettings(ignore=["#now"]))
             vision.check("Locator", CheckSettings(ignore=[page.locator("#now")]))
             vision.check("Handle", CheckSettings(ignore=[handle]))
@@ -281,7 +283,7 @@ def test_a_zone_is_a_selector_a_locator_or_an_element_handle(site, page):
     assert len(zones) == 3 and zones[0] == zones[1] == zones[2]
     absent = LocalDeltaQa()
     try:
-        vision = delta_qa_vision.open(page, VisionSettings(id="absent", name="Absent", commit="c0ffee"), absent.env())
+        vision = delta_qa_vision.open(page, VisionSettings(id="absent", name="Absent", commit="c0ffee", branch="main"), absent.env())
         with pytest.raises(delta_qa_vision.ZoneNotFoundError, match='selector "#absent"'):
             vision.check("Absent", CheckSettings(ignore=["#absent"]))
     finally:
@@ -292,7 +294,7 @@ def test_the_page_is_taken_at_each_size_then_given_back_its_own_without_the_list
     gate = LocalDeltaQa()
     opened_shop(page, site)
     try:
-        with delta_qa_vision.open(page, VisionSettings(id="sizes", name="Sizes", commit="c0ffee", sizes=[Size(800, 600), Size(1280, 720)]),
+        with delta_qa_vision.open(page, VisionSettings(id="sizes", name="Sizes", commit="c0ffee", branch="main", sizes=[Size(800, 600), Size(1280, 720)]),
                                   gate.env()) as vision:
             vision.check("Shop")
     finally:

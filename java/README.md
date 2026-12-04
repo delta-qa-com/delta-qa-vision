@@ -39,8 +39,12 @@ import com.deltaqa.vision.sdk.VisionSettings;
 import com.deltaqa.vision.sdk.VisionTest;
 import org.openqa.selenium.By;
 
+String headRef = System.getenv("GITHUB_HEAD_REF");
+String branch = headRef != null && !headRef.isEmpty() ? headRef
+        : "branch".equals(System.getenv("GITHUB_REF_TYPE")) ? System.getenv("GITHUB_REF_NAME") : null; // null is refused: a launch is under a branch
+String baseRef = System.getenv("GITHUB_BASE_REF");
 VisionSettings settings = VisionSettings.of("checkout", "Checkout",
-        System.getenv("GITHUB_SHA"), null, System.getenv("GITHUB_HEAD_REF"), System.getenv("GITHUB_BASE_REF"));
+        System.getenv("GITHUB_SHA"), null, branch, baseRef != null && !baseRef.isEmpty() ? baseRef : null);
 try (VisionTest vision = Vision.open(driver, settings)) {
     driver.get("https://shop.example/cart");
     vision.check("Cart");
@@ -51,7 +55,7 @@ try (VisionTest vision = Vision.open(driver, settings)) {
 
 In a try-with-resources, a failure of the test body stays the error of the test: a failure of the close is attached to it as suppressed. `vision.results()` closes the test and gives its `VisionResults` (each launch, its result, the link of its comparison and of the commit).
 
-`VisionSettings.of(id, name, commit, tag, branch, baseBranch)` gives a test at the page's own size, its pages kept as the reference when it is new. `withApp(app)` and `withSizes(new Size(1280, 720), new Size(375, 667))` add the rest (`Size` is `com.deltaqa.vision.sdk.core.PageDriver.Size`); the record's constructor takes every setting:
+`VisionSettings.of(id, name, commit, tag, branch, baseBranch)` gives a test at the page's own size. `withApp(app)` and `withSizes(new Size(1280, 720), new Size(375, 667))` add the rest (`Size` is `com.deltaqa.vision.sdk.core.PageDriver.Size`); the record's constructor takes every setting:
 
 | Setting | Meaning |
 |---|---|
@@ -59,11 +63,10 @@ In a try-with-resources, a failure of the test body stays the error of the test:
 | `name` | The name Delta-QA shows the test under |
 | `commit` | **Required**: the git commit tested, its hash as the CI gives it |
 | `tag` | The git tag of the commit, shown beside it; `null` when the commit has none — the common case |
-| `branch` | The branch of the launch; `null` when the run is on no branch (the build of a tag, a detached commit) |
+| `branch` | **Required**: the branch of the launch, as the CI gives it — never `null`: the build of a tag or of a detached commit names the branch it is built for |
 | `baseBranch` | The branch whose reference is used while the branch has none — the target of a pull or merge request; `null` without one. Equal to the branch, it is not sent |
 | `app` | The application of the test, a label; optional |
 | `sizes` | The sizes the page is taken at: one launch per size, the page resized in the test's browser at each check and given back its size, its resources sent once; without it, the page's own size |
-| `saveNewTests` | Whether the pages of a new test become its reference (result `NEW`); true when absent, false to judge them first (`UNRESOLVED`) |
 
 A setting given as an empty text is refused when the test opens, and nothing is sent.
 
@@ -89,7 +92,7 @@ The [GoodDeal practice tests](https://github.com/delta-qa-com/gooddeal-practice-
 
 ## The commit, the tag and the branches
 
-The SDK reads neither git nor your CI: give it the values of the run, read in the variables of your CI. `commit` is required; the others are absent (``null``) when they do not exist.
+The SDK reads neither git nor your CI: give it the values of the run, read in the variables of your CI. `commit` and `branch` are required; the tag and the base branch are absent (``null``) when they do not exist.
 
 | CI | commit | tag | branch | base branch |
 |---|---|---|---|---|
@@ -122,7 +125,7 @@ vision.check("Cart", CheckSettings.ignore("#now").region(By.cssSelector("main"))
 
 | Result | The test |
 |---|---|
-| `NEW` | Passes: the pages became the reference of a new test |
+| `NEW` | Passes: the test has no reference yet — a new test is never a failure; a person poses its reference in Delta-QA |
 | `PASSED` | Passes: the same pages as the reference |
 | `UNRESOLVED` | Fails: a difference waits for a person's judgment — the message gives the link of the commit in Delta-QA |
 | `REJECTED` | Fails: a difference was judged a bug |
@@ -135,7 +138,7 @@ A second call to `close()` gives the same results, or the same failure, without 
 | Error | When |
 |---|---|
 | `DeltaQaConfigurationException` | A variable is missing or wrong; the error names it |
-| `DeltaQaApiException` | Delta-QA refused a request: its code names the cause (e.g. `API_KEY_INVALID`, `INSUFFICIENT_ROLE`, `LAUNCH_CLOSED`), its ticket names the occurrence — quote it to the support |
+| `DeltaQaApiException` | Delta-QA refused a request: its code names the cause (e.g. `API_KEY_INVALID`, `INSUFFICIENT_ROLE`, `LAUNCH_CLOSED`, `PLAN_LIMIT_REACHED` when the checkpoints of the offer are used up this month), its ticket names the occurrence — quote it to the support |
 | `DeltaQaUnreachableException` | No answer came from the server; the cause says what the network said |
 | `UnsupportedBrowserException` | The browser is not Chrome, Chromium or Edge; nothing is opened |
 | `UnsupportedDensityException` | The page is shown at a device pixel ratio other than 1 |

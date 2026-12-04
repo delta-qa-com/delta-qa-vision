@@ -33,9 +33,9 @@ Without a key, opening a test fails and names the variable to set. The key is se
 using DeltaQa.Vision;
 using OpenQA.Selenium;
 
-var settings = new VisionSettings("checkout", "Checkout", Environment.GetEnvironmentVariable("GITHUB_SHA")!)
+var settings = new VisionSettings("checkout", "Checkout", Environment.GetEnvironmentVariable("GITHUB_SHA")!,
+    NullIfEmpty(Environment.GetEnvironmentVariable("GITHUB_HEAD_REF")) ?? Environment.GetEnvironmentVariable("GITHUB_REF_NAME")!)
 {
-    Branch = NullIfEmpty(Environment.GetEnvironmentVariable("GITHUB_HEAD_REF")),
     BaseBranch = NullIfEmpty(Environment.GetEnvironmentVariable("GITHUB_BASE_REF")),
 };
 VisionTest vision = Vision.Open(driver, settings);
@@ -50,7 +50,7 @@ static string? NullIfEmpty(string? value) => string.IsNullOrEmpty(value) ? null 
 
 Call `Close()` at the end of the test, never in a `finally` or a `Dispose`: it waits for the verdict, and a failure there would hide the test's own error. A test that already failed leaves its launches open; Delta-QA closes them after a delay. `VisionTest` is therefore not disposable.
 
-`VisionSettings` takes the id, the name and the commit; the rest are init properties. `Sizes` is a list of `new Size(width, height)`:
+`VisionSettings` takes the id, the name, the commit and the branch; the rest are init properties. `Sizes` is a list of `new Size(width, height)`:
 
 | Setting | Meaning |
 |---|---|
@@ -58,11 +58,10 @@ Call `Close()` at the end of the test, never in a `finally` or a `Dispose`: it w
 | `Name` | The name Delta-QA shows the test under |
 | `Commit` | **Required**: the git commit tested, its hash as the CI gives it |
 | `Tag` | The git tag of the commit, shown beside it; `null` when the commit has none — the common case |
-| `Branch` | The branch of the launch; `null` when the run is on no branch (the build of a tag, a detached commit) |
+| `Branch` | **Required**: the branch of the launch, as the CI gives it; never `null` — the build of a tag or a detached commit names the branch it is built for |
 | `BaseBranch` | The branch whose reference is used while the branch has none — the target of a pull or merge request; `null` without one. Equal to the branch, it is not sent |
 | `App` | The application of the test, a label; optional |
 | `Sizes` | The sizes the page is taken at: one launch per size, the page resized in the test's browser at each check and given back its size, its resources sent once; without it, the page's own size |
-| `SaveNewTests` | Whether the pages of a new test become its reference (result `NEW`); true when absent, false to judge them first (`UNRESOLVED`) |
 
 A setting given as an empty text is refused when the test opens, and nothing is sent.
 
@@ -84,7 +83,8 @@ public class CartTest
         await using IBrowser browser = await playwright.Chromium.LaunchAsync(new() { Channel = "chrome" });
         IPage page = await browser.NewPageAsync(new() { ViewportSize = new() { Width = 1280, Height = 720 } });
 
-        var settings = new VisionSettings("cart", "Cart", Environment.GetEnvironmentVariable("GITHUB_SHA")!);
+        var settings = new VisionSettings("cart", "Cart", Environment.GetEnvironmentVariable("GITHUB_SHA")!,
+            NullIfEmpty(Environment.GetEnvironmentVariable("GITHUB_HEAD_REF")) ?? Environment.GetEnvironmentVariable("GITHUB_REF_NAME")!);
         PlaywrightVisionTest vision = await PlaywrightVision.OpenAsync(page, settings);
         await page.GotoAsync("https://shop.example/cart");
         await vision.CheckAsync("Cart", new CheckSettings { Ignore = ["#now", page.GetByTestId("advert")] });
@@ -92,6 +92,8 @@ public class CartTest
         await vision.CheckAsync("Payment", new CheckSettings { Region = page.Locator("main") });
         await vision.CloseAsync(); // throws VisionTestFailedException when Delta-QA decides UNRESOLVED, REJECTED or FAILED
     }
+
+    private static string? NullIfEmpty(string? value) => string.IsNullOrEmpty(value) ? null : value;
 }
 ```
 
@@ -112,7 +114,7 @@ The [GoodDeal practice tests](https://github.com/delta-qa-com/gooddeal-practice-
 
 ## The commit, the tag and the branches
 
-The SDK reads neither git nor your CI: give it the values of the run, read in the variables of your CI. `commit` is required; the others are absent (``null``) when they do not exist.
+The SDK reads neither git nor your CI: give it the values of the run, read in the variables of your CI. `commit` and `branch` are required; the tag and the base branch are absent (`null`) when they do not exist. The build of a tag or a detached commit names the branch it is built for.
 
 | CI | commit | tag | branch | base branch |
 |---|---|---|---|---|
@@ -145,7 +147,7 @@ vision.Check("Cart", new CheckSettings { Ignore = ["#now"], Region = "main" });
 
 | Result | The test |
 |---|---|
-| `NEW` | Passes: the pages became the reference of a new test |
+| `NEW` | Passes: a new test, without a reference — a new test never fails; a person poses its reference in Delta-QA |
 | `PASSED` | Passes: the same pages as the reference |
 | `UNRESOLVED` | Fails: a difference waits for a person's judgment — the message gives the link of the commit in Delta-QA |
 | `REJECTED` | Fails: a difference was judged a bug |
@@ -158,7 +160,7 @@ A second call to `Close()` gives the same results, or the same failure, without 
 | Error | When |
 |---|---|
 | `DeltaQaConfigurationException` | A variable is missing or wrong; the error names it |
-| `DeltaQaApiException` | Delta-QA refused a request: its code names the cause (e.g. `API_KEY_INVALID`, `INSUFFICIENT_ROLE`, `LAUNCH_CLOSED`), its ticket names the occurrence — quote it to the support |
+| `DeltaQaApiException` | Delta-QA refused a request: its code names the cause (e.g. `API_KEY_INVALID`, `INSUFFICIENT_ROLE`, `LAUNCH_CLOSED`, `PLAN_LIMIT_REACHED` when the workspace has used the checkpoints its offer allows this month), its ticket names the occurrence — quote it to the support |
 | `DeltaQaUnreachableException` | No answer came from the server; the cause says what the network said |
 | `UnsupportedBrowserException` | The browser is not Chrome, Chromium or Edge; nothing is opened |
 | `UnsupportedDensityException` | The page is shown at a device pixel ratio other than 1 |

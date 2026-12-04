@@ -47,7 +47,7 @@ public sealed class ContractUnitTest
         Assert.True(At(Yaml(), "paths", route).Children.ContainsKey(new YamlScalarNode(method)), $"{method} {route}");
 
     [Theory]
-    [InlineData("OpenLaunchRequest", "appName testKey testName commit tag branch baseBranch saveNewTests environment")]
+    [InlineData("OpenLaunchRequest", "appName testKey testName commit tag branch baseBranch environment browser")]
     [InlineData("Environment", "browser width height language timezone colorScheme")]
     [InlineData("CheckRequest", "name url title html engineStyles resources zones")]
     [InlineData("CitedResource", "url method requestBodyHash status contentType sha256")]

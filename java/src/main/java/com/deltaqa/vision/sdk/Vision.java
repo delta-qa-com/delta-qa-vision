@@ -56,13 +56,10 @@ public final class Vision {
         if (settings.tag() != null) {
             request.put("tag", settings.tag());
         }
-        if (settings.branch() != null) {
-            request.put("branch", settings.branch());
-        }
+        request.put("branch", settings.branch());
         if (settings.baseBranch() != null) {
             request.put("baseBranch", settings.baseBranch());
         }
-        request.put("saveNewTests", settings.saveNewTests());
         return new VisionTest(page, Launches.open(gate, page, request, settings.sizes()), settings.name(), settings.commit());
     }
 }
