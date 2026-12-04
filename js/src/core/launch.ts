@@ -253,7 +253,9 @@ async function waitForResult(gate: VisionGate, launchId: string, wait: ResultWai
       failure = undefined;
     } catch (error) {
       if (signal.aborted && cutByTheWait) {
-        throw new LaunchResultTimeoutError(launchId, wait.timeoutMs, last, true, { cause: error });
+        // The whole wait cut this reading: its cause is the last reading that failed, when there is one —
+        // a pause woken a millisecond before the end of the wait starts a reading that only that cut ends.
+        throw new LaunchResultTimeoutError(launchId, wait.timeoutMs, last, true, { cause: failure ?? error });
       }
       failure = signal.aborted ? unansweredReading(gate, launchId, readTimeoutMs, error) : retryable(error);
       failures += 1;
