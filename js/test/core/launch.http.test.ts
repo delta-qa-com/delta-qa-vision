@@ -252,11 +252,13 @@ describe("the wait for the result", () => {
     const launch = openedWithoutRequest(connect(gate));
     const started = Date.now();
 
-    const error = await launch.close({ ...FAST_READS, timeoutMs: 200, readRetryDelayMs: 1_000 }).catch((thrown: unknown) => thrown);
+    // The whole wait is long enough for one answered reading on a slow runner; the pause after it is longer
+    // than what is left of the wait, which must cut it.
+    const error = await launch.close({ ...FAST_READS, timeoutMs: 1_500, readRetryDelayMs: 10_000 }).catch((thrown: unknown) => thrown);
 
-    expect(Date.now() - started).toBeLessThan(900);
+    expect(Date.now() - started).toBeLessThan(5_000);
     expect(error).toBeInstanceOf(LaunchResultTimeoutError);
-    expect(error).toMatchObject({ launchId: "cmp-1", timeoutMs: 200, lastResult: undefined, unanswered: true });
+    expect(error).toMatchObject({ launchId: "cmp-1", timeoutMs: 1_500, lastResult: undefined, unanswered: true });
     expect((error as Error).cause).toBeInstanceOf(DeltaQaApiError);
     expect(readings(gate)).toBe(1);
   });
