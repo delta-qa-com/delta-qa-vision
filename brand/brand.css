@@ -37,6 +37,7 @@
   --brand-pass: #2ECC71;          /* Passed / Record OK */
   --brand-fail: #E74C3C;          /* Failed / error: red is kept for failures only */
   --brand-pending: #F1C40F;       /* Pending / Replay */
+  --brand-rec: #E53935;           /* The REC light of the logo animation */
 
   --brand-white: #FFFFFF;
 

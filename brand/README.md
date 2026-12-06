@@ -24,6 +24,7 @@ or a colour changes in one place.
 | `stylelint.json` | The colour rules every application's stylelint extends: no hex, `rgb()`, `hsl()` or named colour outside its token files |
 | `logo/logomark-<variant>.svg` | The symbol alone, on a square canvas: favicons, app icons |
 | `logo/combination-mark-<variant>.svg` | The symbol and the “Delta-QA” name (Manrope ExtraBold), cropped to the mark: headers, documents |
+| `logo-animation.html` | The logo reveal of the guidelines (Record · Replay · Compare, ~11 s): splash screen, presentations, website. Open it in a browser; `?loop` replays it |
 | `og-image.svg` | The image shown when a page is shared (1200 × 630), drawn from the combination mark on Encre Nuit |
 | `logo/logomark-primary-512.png` | Rendered: the symbol, 512 × 512 (structured data, directories) |
 | `logo/logomark-primary-180.png` | Rendered: the symbol, 180 × 180 (Apple touch icon) |
