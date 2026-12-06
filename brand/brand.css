@@ -1,0 +1,16 @@
+/*
+ * Delta-QA brand colours, from the Delta-QA brand guidelines.
+ *
+ * This file is identical in every Delta-QA repository (delta-qa, delta-qa-landing,
+ * delta-qa-vision), at the same path: brand/brand.css. Its source is delta-qa-landing:
+ * change it there, then run `npm run brand:sync` from delta-qa-landing.
+ *
+ * Each application maps its own theme (light/dark, text-safe variants) onto these
+ * colours; a theme never redefines a brand colour with its own hex value.
+ */
+:root {
+  --brand-primary: #6366F1;   /* Indigo: the logo, the brand's main colour */
+  --brand-secondary: #F8AE17; /* Amber */
+  --brand-black: #2D2D2D;     /* Text and dark UI */
+  --brand-white: #FFFFFF;     /* Background and inverted text */
+}

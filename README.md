@@ -33,6 +33,7 @@ Each SDK has ready-to-run tests in the [GoodDeal practice tests](https://github.
 | `js/`, `java/`, `python/`, `dotnet/`, `ruby/`, `php/` | One SDK each, with its own build and tests |
 | `capture/` | The capture script every SDK carries, as Delta-QA builds it — never edited here |
 | `contract/` | The contract of the Vision API v1 (`openapi/v1.yaml`) and the SHA-256 vectors every SDK is held to — never edited here |
+| `brand/` | The Delta-QA logos and brand colours, the same in every Delta-QA repository — never edited here |
 
 `capture/` and `contract/` change only with a Delta-QA release. Every SDK's tests read them: a change of the API or of the script that an SDK does not follow fails its tests.
 
