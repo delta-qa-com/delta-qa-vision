@@ -1,0 +1,50 @@
+/*
+ * The logo reveal of the Delta-QA brand guidelines v2 (section 03b): Record · Replay · Compare.
+ * Styles of logo-animation.js; every colour comes from brand.css, loaded before this file.
+ * Source: delta-qa-landing/brand/, copied by npm run brand:sync.
+ */
+.logo-anim-stage { display: flex; flex-direction: column; align-items: center; gap: 40px; font-family: var(--brand-font-heading); color: var(--brand-ink); }
+.logo-anim-container { position: relative; width: 180px; height: 180px; transform: scale(0.92); opacity: 0;
+  transition: transform 1s cubic-bezier(0.16,1,0.3,1), opacity 0.8s ease; }
+.logo-anim-container.active { transform: scale(1); opacity: 1; }
+.logo-anim-frame { position: absolute; inset: 0; opacity: 0; }
+.logo-anim-frame svg { width: 100%; height: 100%; }
+.logo-anim-frame-stroke svg ellipse, .logo-anim-frame-stroke svg path { stroke-dasharray: 3000; stroke-dashoffset: 3000; }
+.la-stroke { fill: none; stroke: var(--brand-primary); stroke-width: 6; }
+.la-fill { fill: var(--brand-primary); }
+.la-top { stop-color: var(--brand-primary-top); }
+.la-bottom { stop-color: var(--brand-primary); }
+@keyframes laBreath { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.015); } }
+@keyframes laRecBlink {
+  0%, 100% { opacity: 1; box-shadow: 0 0 8px color-mix(in srgb, var(--brand-rec) 60%, transparent); }
+  50% { opacity: 0.2; box-shadow: 0 0 2px color-mix(in srgb, var(--brand-rec) 20%, transparent); }
+}
+@keyframes laRecRingPulse { 0% { transform: scale(1); opacity: 0.5; } 50% { transform: scale(1.06); opacity: 0; } 100% { transform: scale(1); opacity: 0; } }
+.logo-anim-slogan-area { height: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; }
+.logo-anim-word { font-size: 20px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--brand-primary-text);
+  opacity: 0; transform: translateY(12px) scale(0.95); position: absolute;
+  transition: opacity 0.6s cubic-bezier(0.16,1,0.3,1), transform 0.6s cubic-bezier(0.16,1,0.3,1); }
+.logo-anim-word.la-visible { opacity: 1; transform: translateY(0) scale(1); }
+.logo-anim-word.la-faded { opacity: 0; transform: translateY(-10px) scale(0.95); transition: opacity 0.4s ease, transform 0.4s ease; }
+.logo-anim-full { display: flex; gap: 20px; align-items: center; font-size: 14px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase;
+  opacity: 0; transform: translateY(12px); transition: opacity 0.8s cubic-bezier(0.16,1,0.3,1), transform 0.8s cubic-bezier(0.16,1,0.3,1); }
+.logo-anim-full.la-visible { opacity: 1; transform: translateY(0); }
+.logo-anim-full span { color: var(--brand-primary-text); }
+.logo-anim-full .la-dot { color: var(--brand-night-400); font-size: 10px; }
+.logo-anim-brand { font-size: 28px; font-weight: 800; letter-spacing: 0.03em; opacity: 0; transform: translateY(14px) scale(0.96);
+  transition: opacity 0.8s cubic-bezier(0.16,1,0.3,1), transform 0.8s cubic-bezier(0.16,1,0.3,1); }
+.logo-anim-brand.la-visible { opacity: 1; transform: translateY(0) scale(1); }
+.logo-anim-brand .la-accent { color: var(--brand-primary); }
+.la-rec-indicator, .la-replay-indicator { position: absolute; top: -36px; right: -16px; display: flex; align-items: center; gap: 8px;
+  opacity: 0; transform: scale(0.8); pointer-events: none;
+  transition: opacity 0.5s cubic-bezier(0.16,1,0.3,1), transform 0.5s cubic-bezier(0.16,1,0.3,1); }
+.la-rec-indicator.la-visible, .la-replay-indicator.la-visible { opacity: 1; transform: scale(1); }
+.la-rec-indicator.la-faded, .la-replay-indicator.la-faded { opacity: 0; transform: scale(0.9); transition: opacity 0.6s ease, transform 0.6s ease; }
+.la-rec-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--brand-rec); box-shadow: 0 0 8px color-mix(in srgb, var(--brand-rec) 60%, transparent); }
+.la-rec-indicator.la-visible .la-rec-dot { animation: laRecBlink 1s ease-in-out infinite; }
+.la-rec-label, .la-replay-label { font-size: 13px; font-weight: 800; letter-spacing: 0.08em; color: var(--brand-ink); }
+.la-rec-label { text-shadow: 0 0 12px color-mix(in srgb, var(--brand-rec) 30%, transparent); }
+.la-replay-label { text-shadow: 0 0 12px color-mix(in srgb, var(--brand-primary) 30%, transparent); }
+.la-rec-ring { position: absolute; inset: -4px; border-radius: 50%; border: 2px solid var(--brand-rec); opacity: 0; pointer-events: none; }
+.la-rec-ring.la-pulsing { animation: laRecRingPulse 1.2s ease-out infinite; }
+.la-replay-icon { width: 18px; height: 18px; }
