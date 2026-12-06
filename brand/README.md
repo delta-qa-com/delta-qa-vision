@@ -20,26 +20,32 @@ or a colour changes in one place.
 
 | File | What it is |
 |---|---|
-| `brand.css` | The brand colours, as CSS custom properties (`--brand-primary`…) |
-| `logo/logomark-<colour>.svg` | The symbol alone, on a square canvas: favicons, app icons |
-| `logo/combination-mark-<colour>.svg` | The symbol and the “Delta-QA” name, cropped to the mark: headers, documents |
+| `brand.css` | The brand colours and typefaces, as CSS custom properties (`--brand-*`) |
 | `stylelint.json` | The colour rules every application's stylelint extends: no hex, `rgb()`, `hsl()` or named colour outside its token files |
-| `og-image.svg` | The image shown when a page is shared (1200 × 630), drawn from the white combination mark |
+| `logo/logomark-<variant>.svg` | The symbol alone, on a square canvas: favicons, app icons |
+| `logo/combination-mark-<variant>.svg` | The symbol and the “Delta-QA” name (Manrope ExtraBold), cropped to the mark: headers, documents |
+| `og-image.svg` | The image shown when a page is shared (1200 × 630), drawn from the combination mark on Encre Nuit |
 | `logo/logomark-primary-512.png` | Rendered: the symbol, 512 × 512 (structured data, directories) |
 | `logo/logomark-primary-180.png` | Rendered: the symbol, 180 × 180 (Apple touch icon) |
-| `logo/combination-mark-primary-440.png` | Rendered: the symbol and the name, 440 px wide (e-mails) |
+| `logo/combination-mark-on-light-440.png` | Rendered: the symbol and the name on a light background, 440 px wide (e-mails) |
 | `og-image.png` | Rendered from `og-image.svg` |
 
-Each logo exists in four colours: `primary` (indigo), `secondary` (amber), `black`, `white`.
+Variants: the symbol is `primary` (magenta gradient), `white` or `black`. The combination mark is
+`on-dark` (“Delta-” in ink, “QA” in magenta), `on-light` (“Delta-” in Encre Nuit, “QA” in
+magenta), `white` or `black`.
 
 ## Colours
 
-| Token | Value | Use |
-|---|---|---|
-| `--brand-primary` | `#6366F1` | Indigo: the logo, the brand's main colour |
-| `--brand-secondary` | `#F8AE17` | Amber |
-| `--brand-black` | `#2D2D2D` | Text and dark UI |
-| `--brand-white` | `#FFFFFF` | Background and inverted text |
+The brand guidelines v2 (December 2026): **Encre Nuit** backgrounds and the **Magenta Diff**
+signal colour. `brand.css` lists every token with its use: the magenta scale, the Encre Nuit
+scale (900 the canvas, 800 the cards, 700 the sections, 600 the borders), the text colours on
+Encre Nuit and the three statuses (pass, fail, pending). Red is kept for failures; magenta
+guides the action and marks a difference.
+
+Magenta text on Encre Nuit uses `--brand-primary-text` (#F06292): `--brand-primary` reaches
+only 2.4:1 there, under WCAG AA. Magenta behind white text uses `--brand-primary` (7:1).
+
+Typefaces: **Manrope** for titles, **DM Sans** for text.
 
 An application loads `brand/brand.css` and maps its theme onto these tokens. Text-safe
 variants (a darker indigo for text on white, for instance) belong to the application's

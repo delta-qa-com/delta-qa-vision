@@ -1,16 +1,46 @@
 /*
- * Delta-QA brand colours, from the Delta-QA brand guidelines.
+ * Delta-QA brand: colours and typefaces of the Delta-QA brand guidelines v2
+ * (December 2026, "Encre Nuit & Magenta Diff").
  *
  * This file is identical in every Delta-QA repository (delta-qa, delta-qa-landing,
  * delta-qa-vision), at the same path: brand/brand.css. Its source is delta-qa-landing:
  * change it there, then run `npm run brand:sync` from delta-qa-landing.
  *
- * Each application maps its own theme (light/dark, text-safe variants) onto these
- * colours; a theme never redefines a brand colour with its own hex value.
+ * Each application maps its own theme onto these tokens; a theme never redefines a brand
+ * colour with its own value.
  */
 :root {
-  --brand-primary: #6366F1;   /* Indigo: the logo, the brand's main colour */
-  --brand-secondary: #F8AE17; /* Amber */
-  --brand-black: #2D2D2D;     /* Text and dark UI */
-  --brand-white: #FFFFFF;     /* Background and inverted text */
+  /* Magenta Diff: the signal colour. It guides the action (buttons, links) and marks a
+     detected difference. */
+  --brand-primary: #AD1457;       /* Magenta: buttons, logo, difference zones */
+  --brand-primary-top: #C2185B;   /* Top of the logo's gradient (down to --brand-primary) */
+  --brand-primary-light: #D81B60; /* Hover of a button, difference text on a block */
+  --brand-primary-dark: #880E4F;  /* Difference blocks, hover; magenta text on white */
+  --brand-primary-pale: #3A1A2E;  /* Background of a difference card */
+  --brand-primary-text: #F06292;  /* Magenta text and links on Encre Nuit (5.5:1 on Nuit 900) */
+
+  /* Encre Nuit: backgrounds and surfaces, from the canvas (900) up. */
+  --brand-night-900: #1A1B2E;     /* Main background (canvas) */
+  --brand-night-800: #22243A;     /* Cards, panels */
+  --brand-night-700: #2A2D45;     /* Sections, sidebar */
+  --brand-night-600: #353851;     /* Borders, separators (hairline) */
+  --brand-night-500: #464A65;     /* Hover, inactive elements */
+  --brand-night-400: #5C6080;
+  --brand-night-300: #7D82A0;
+
+  /* Text on Encre Nuit */
+  --brand-ink: #F0F0F5;           /* Titles, main text */
+  --brand-text-muted: #A0A3B8;    /* Secondary text */
+  --brand-text-tertiary: #7D82A0; /* Captions, timestamps */
+
+  /* Statuses: luminous signals on Encre Nuit, always with an icon and a word. */
+  --brand-pass: #2ECC71;          /* Passed / Record OK */
+  --brand-fail: #E74C3C;          /* Failed / error: red is kept for failures only */
+  --brand-pending: #F1C40F;       /* Pending / Replay */
+
+  --brand-white: #FFFFFF;
+
+  /* Typefaces: Manrope for titles, DM Sans for text. No monospace in the interface. */
+  --brand-font-heading: 'Manrope', system-ui, sans-serif;
+  --brand-font-body: 'DM Sans', system-ui, sans-serif;
 }
