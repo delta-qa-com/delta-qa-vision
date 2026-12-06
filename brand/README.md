@@ -23,6 +23,7 @@ or a colour changes in one place.
 | `brand.css` | The brand colours, as CSS custom properties (`--brand-primary`…) |
 | `logo/logomark-<colour>.svg` | The symbol alone, on a square canvas: favicons, app icons |
 | `logo/combination-mark-<colour>.svg` | The symbol and the “Delta-QA” name, cropped to the mark: headers, documents |
+| `stylelint.json` | The colour rules every application's stylelint extends: no hex, `rgb()`, `hsl()` or named colour outside its token files |
 | `og-image.svg` | The image shown when a page is shared (1200 × 630), drawn from the white combination mark |
 | `logo/logomark-primary-512.png` | Rendered: the symbol, 512 × 512 (structured data, directories) |
 | `logo/logomark-primary-180.png` | Rendered: the symbol, 180 × 180 (Apple touch icon) |
