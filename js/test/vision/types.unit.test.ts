@@ -1,5 +1,9 @@
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 /**
@@ -9,37 +13,60 @@ import { describe, expect, it } from "vitest";
  */
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const failing = fileURLToPath(new URL("types/unknown-setting.fail.ts", import.meta.url));
+const tsc = join(dirname(createRequire(import.meta.url).resolve("typescript/package.json")), "bin/tsc");
 
-/** The line of each error `tsc` gives on the failing file, from 1, the source it points at, and its text. */
+/** The line of each error `tsc` gives on the failing file, from 1, the word it points at, and its text. */
 function compileErrors(): { line: number; at: string; text: string }[] {
-  const config = ts.getParsedCommandLineOfConfigFile(`${root}tsconfig.json`, { noEmit: true }, {
-    ...ts.sys,
-    onUnRecoverableConfigFileDiagnostic: (diagnostic) => {
-      throw new Error(ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"));
-    },
-  });
-  if (!config) {
-    throw new Error("tsconfig.json of the package cannot be read");
-  }
-  const program = ts.createProgram([failing], { ...config.options, noEmit: true, rootDir: root });
-  return ts.getPreEmitDiagnostics(program).map((diagnostic) => {
-    if (diagnostic.file?.fileName !== failing || diagnostic.start === undefined) {
-      throw new Error(`An error outside the failing file: ${ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n")}`);
+  // A project of the failing file alone, with the options of the package's tsconfig.json.
+  const dir = mkdtempSync(join(tmpdir(), "delta-qa-vision-types-"));
+  try {
+    const project = join(dir, "tsconfig.json");
+    writeFileSync(
+      project,
+      JSON.stringify({
+        extends: join(root, "tsconfig.json"),
+        compilerOptions: { noEmit: true, rootDir: root, typeRoots: [join(root, "node_modules/@types")] },
+        files: [failing],
+        include: [],
+      }),
+    );
+    const run = spawnSync(process.execPath, [tsc, "-p", project, "--pretty", "false"], { cwd: root, encoding: "utf8" });
+    if (run.error !== undefined) {
+      throw run.error;
     }
-    return {
-      line: diagnostic.file.getLineAndCharacterOfPosition(diagnostic.start).line + 1,
-      at: diagnostic.file.text.slice(diagnostic.start, diagnostic.start + (diagnostic.length ?? 0)),
-      text: ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"),
-    };
-  });
+    return parseErrors(`${run.stdout}${run.stderr}`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** `file(line,column): error TSn: text`, the lines of its chain indented below it. */
+function parseErrors(output: string): { line: number; at: string; text: string }[] {
+  const lines = readFileSync(failing, "utf8").split("\n");
+  const errors: { line: number; at: string; text: string }[] = [];
+  for (const text of output.split("\n").filter((text) => text.trim() !== "")) {
+    const error = /^(.+)\((\d+),(\d+)\): error TS\d+: (.*)$/.exec(text);
+    if (error === null) {
+      const last = errors.at(-1);
+      if (last === undefined || !/^\s/.test(text)) {
+        throw new Error(`tsc says what is not an error of the failing file: ${text}`);
+      }
+      last.text += `\n${text}`;
+      continue;
+    }
+    const [, file, line, column, message] = error as unknown as [string, string, string, string, string];
+    if (resolve(root, file) !== failing) {
+      throw new Error(`An error outside the failing file: ${text}`);
+    }
+    const source = lines[Number(line) - 1] ?? "";
+    errors.push({ line: Number(line), at: /^[\w$]*/.exec(source.slice(Number(column) - 1))?.[0] ?? "", text: message });
+  }
+  return errors;
 }
 
 describe("the settings of the Vision API, at compile time", () => {
   it("refuses an unknown setting — of open or of a check, in a literal or held in a variable — a missing id, a commit, tag, branch or base branch left out or undefined, a null commit or branch, saveNewTests, a region that is not a locator, and a check without its name; compiles the others", () => {
-    const source = ts.sys.readFile(failing);
-    if (source === undefined) {
-      throw new Error(`${failing} is missing`);
-    }
+    const source = readFileSync(failing, "utf8");
     const marked = source
       .split("\n")
       .map((text, index) => ({ line: index + 1, what: /\/\/ error: (\w+)$/.exec(text)?.[1] }))
