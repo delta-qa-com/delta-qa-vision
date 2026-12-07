@@ -52,7 +52,12 @@ jobs:
         with:
           name: js
       - run: |
-          if [[ "$VERSION" == *-* ]]; then tag=beta; else tag=latest; fi
+          # Same rule as release.yml: beta only once a stable release exists.
+          if [[ "$VERSION" == *-* ]] && npm view @delta-qa/vision versions --json | grep -qE '"[0-9]+\.[0-9]+\.[0-9]+"'; then
+            tag=beta
+          else
+            tag=latest
+          fi
           npm publish "./delta-qa-vision-$VERSION.tgz" --access public --tag "$tag" --dry-run
 
   testpypi:
