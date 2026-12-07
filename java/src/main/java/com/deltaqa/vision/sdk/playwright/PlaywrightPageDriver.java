@@ -5,9 +5,9 @@ import static com.deltaqa.vision.sdk.core.CaptureScript.capture;
 import com.deltaqa.vision.sdk.core.DocumentStillReceivingException;
 import com.deltaqa.vision.sdk.core.PageDriver;
 import com.deltaqa.vision.sdk.core.ResizeWait;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.microsoft.playwright.Browser;
@@ -229,7 +229,7 @@ public final class PlaywrightPageDriver implements PageDriver {
     private static JsonObject toJson(Map<String, Object> params) {
         try {
             return JsonParser.parseString(JSON.writeValueAsString(params)).getAsJsonObject();
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalArgumentException("The parameters of a command of Chromium's protocol are not JSON: " + params, e);
         }
     }
@@ -237,7 +237,7 @@ public final class PlaywrightPageDriver implements PageDriver {
     private static Map<String, Object> fromJson(JsonObject answer) {
         try {
             return JSON.readValue(answer.toString(), new TypeReference<Map<String, Object>>() { });
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("Chromium's protocol answered something that is not JSON", e);
         }
     }

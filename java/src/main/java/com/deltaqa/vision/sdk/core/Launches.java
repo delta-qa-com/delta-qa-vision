@@ -6,7 +6,7 @@ import com.deltaqa.vision.sdk.core.PageDriver.Size;
 import com.deltaqa.vision.sdk.core.Resources.ReadResource;
 import com.deltaqa.vision.sdk.core.Resources.ReadResources;
 import com.deltaqa.vision.sdk.core.Snapshot.PageSnapshot;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -73,7 +73,7 @@ public final class Launches {
             environment.put("height", size.height());
             Map<String, Object> opening = new LinkedHashMap<>(sent);
             opening.put("environment", environment);
-            launches.add(new Launch(size, gate.openLaunch(opening).path("launchId").asText()));
+            launches.add(new Launch(size, gate.openLaunch(opening).path("launchId").asString()));
         }
         return new Launches(gate, launches, sizes != null);
     }
@@ -155,8 +155,8 @@ public final class Launches {
         List<Result> results = new ArrayList<>();
         for (Launch launch : launches) {
             JsonNode read = waitForResult(launch.launchId());
-            results.add(new Result(launch.size(), launch.launchId(), read.path("result").asText(), read.path("isNew").asBoolean(),
-                    read.path("comparisonUrl").asText()));
+            results.add(new Result(launch.size(), launch.launchId(), read.path("result").asString(), read.path("isNew").asBoolean(),
+                    read.path("comparisonUrl").asString()));
         }
         return results;
     }
@@ -181,7 +181,7 @@ public final class Launches {
                 throw new LaunchResultTimeoutException(launchId, RESULT_TIMEOUT.toMillis(), last);
             }
             JsonNode read = gate.readLaunch(launchId, Duration.ofNanos(remaining));
-            last = read.path("result").asText();
+            last = read.path("result").asString();
             if (!"RUNNING".equals(last)) {
                 return read;
             }

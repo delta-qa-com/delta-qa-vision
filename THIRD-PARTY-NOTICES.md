@@ -12,6 +12,6 @@ Beyond the test framework it adapts, which the test brings, the SDKs declare the
 
 | SDK | Dependency | Licence |
 |---|---|---|
-| Java | `com.fasterxml.jackson.core:jackson-databind` | Apache-2.0 |
+| Java | `tools.jackson.core:jackson-databind` | Apache-2.0 |
 | .NET `DeltaQa.Vision` | `Selenium.WebDriver` | Apache-2.0 |
 | .NET `DeltaQa.Vision.Playwright` | `Microsoft.Playwright` | MIT |

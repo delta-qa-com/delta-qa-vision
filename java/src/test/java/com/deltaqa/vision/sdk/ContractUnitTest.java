@@ -4,9 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.deltaqa.vision.sdk.core.CaptureScript;
 import com.deltaqa.vision.sdk.core.Resources;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.dataformat.yaml.YAMLMapper;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -36,8 +36,8 @@ class ContractUnitTest {
         JsonNode vectors = new ObjectMapper().readTree(VECTORS.toFile()).path("vectors");
         assertThat(vectors).isNotEmpty();
         for (JsonNode vector : vectors) {
-            byte[] bytes = Base64.getDecoder().decode(vector.path("base64").asText());
-            assertThat(Resources.sha256Hex(bytes)).as(vector.path("name").asText()).isEqualTo(vector.path("sha256").asText());
+            byte[] bytes = Base64.getDecoder().decode(vector.path("base64").asString());
+            assertThat(Resources.sha256Hex(bytes)).as(vector.path("name").asString()).isEqualTo(vector.path("sha256").asString());
         }
     }
 
@@ -75,15 +75,14 @@ class ContractUnitTest {
      * one left out optional, and every required one among those sent.
      */
     private static void assertFields(JsonNode schema, Set<String> sent, Set<String> notSent) {
-        Set<String> properties = new HashSet<>();
-        schema.path("properties").fieldNames().forEachRemaining(properties::add);
+        Set<String> properties = new HashSet<>(schema.path("properties").propertyNames());
         Set<String> known = new HashSet<>(sent);
         known.addAll(notSent);
         assertThat(properties).as("the properties of the schema").containsExactlyInAnyOrderElementsOf(known);
-        schema.path("required").forEach(required -> assertThat(sent).contains(required.asText()));
+        schema.path("required").forEach(required -> assertThat(sent).contains(required.asString()));
     }
 
     private static JsonNode yaml() throws IOException {
-        return new ObjectMapper(new YAMLFactory()).readTree(CONTRACT.toFile());
+        return new YAMLMapper().readTree(CONTRACT.toFile());
     }
 }

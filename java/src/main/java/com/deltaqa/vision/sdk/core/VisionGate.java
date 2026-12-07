@@ -4,10 +4,11 @@ import com.deltaqa.vision.sdk.DeltaQaApiException;
 import com.deltaqa.vision.sdk.DeltaQaConfigurationException;
 import com.deltaqa.vision.sdk.DeltaQaUnreachableException;
 import com.fasterxml.jackson.annotation.JsonInclude;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
@@ -45,9 +46,10 @@ public final class VisionGate {
     public static final String SAAS_SERVER_URL = "https://api.delta-qa.com";
 
     /** The JSON of the gate: absent fields left out, fields the SDK does not know yet passed over. */
-    public static final ObjectMapper JSON = new ObjectMapper()
-            .setSerializationInclusion(JsonInclude.Include.NON_NULL)
-            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+    public static final ObjectMapper JSON = JsonMapper.builder()
+            .changeDefaultPropertyInclusion(inclusion -> inclusion.withValueInclusion(JsonInclude.Include.NON_NULL))
+            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+            .build();
 
     private static final String KEY_SHOWN_AS = "[API key]";
     private static final Pattern HEADER_SAFE = Pattern.compile("^[\\x21-\\x7e]+$");
@@ -181,7 +183,7 @@ public final class VisionGate {
     private JsonNode json(Call call) {
         try {
             return JSON.readTree(call.text());
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             // The parsing error quotes the body, which may echo the key: never its cause; the message shows the body, the key taken out.
             throw new DeltaQaApiException(shown("Delta-QA answered " + call.method() + " " + call.path() + " with HTTP " + call.status()
                     + " and a body that is not JSON — " + call.text()), call.status(), null, null, Map.of());
@@ -194,15 +196,15 @@ public final class VisionGate {
         JsonNode body;
         try {
             body = JSON.readTree(call.text());
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             body = null;
         }
-        if (body == null || !body.path("code").isTextual()) {
+        if (body == null || !body.path("code").isString()) {
             return new DeltaQaApiException(shown(prefix + " — " + call.text()), call.status(), null, null, Map.of());
         }
-        String code = body.path("code").asText();
-        String message = body.path("message").asText("");
-        String ticket = body.path("ticket").isTextual() ? body.path("ticket").asText() : null;
+        String code = body.path("code").asString();
+        String message = body.path("message").asString("");
+        String ticket = body.path("ticket").isString() ? body.path("ticket").asString() : null;
         Map<String, Object> params = JSON.convertValue(body.path("params").isObject() ? body.path("params") : JSON.createObjectNode(),
                 JSON.getTypeFactory().constructMapType(Map.class, String.class, Object.class));
         String details = params.isEmpty() ? "" : " " + new String(jsonOf(params), StandardCharsets.UTF_8);
@@ -218,7 +220,7 @@ public final class VisionGate {
     static byte[] jsonOf(Object value) {
         try {
             return JSON.writeValueAsBytes(value);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalArgumentException("A request of the gate cannot be written as JSON", e);
         }
     }

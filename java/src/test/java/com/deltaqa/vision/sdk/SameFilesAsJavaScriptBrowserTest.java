@@ -3,8 +3,8 @@ package com.deltaqa.vision.sdk;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
@@ -142,10 +142,10 @@ class SameFilesAsJavaScriptBrowserTest {
         JsonNode opened = JSON.readTree(only("POST", "/api/vision/v1/launches").body()).path("environment");
         JsonNode check = JSON.readTree(only("POST", "/api/vision/v1/launches/l1/checks").body());
         JsonNode reference = takenByJavaScript(url, opened.path("width").asInt(), opened.path("height").asInt());
-        assertThat(check.path("html").asText()).isEqualTo(reference.path("html").asText());
+        assertThat(check.path("html").asString()).isEqualTo(reference.path("html").asString());
         assertThat(sorted(check.path("resources"))).isEqualTo(sorted(reference.path("resources")));
         assertThat(check.path("zones")).isEqualTo(reference.path("zones"));
-        assertThat(check.path("html").asText()).contains("Ada").contains("widget").doesNotContain("cd_frame_id_");
+        assertThat(check.path("html").asString()).contains("Ada").contains("widget").doesNotContain("cd_frame_id_");
         assertThat(check.path("resources")).hasSize(7);
     }
 
@@ -176,8 +176,8 @@ class SameFilesAsJavaScriptBrowserTest {
     /** Each resource by its address: what identifies the file sent — its address, its status, its type, its hash. */
     private static List<String> sorted(JsonNode resources) {
         return StreamSupport.stream(resources.spliterator(), false)
-                .map(resource -> String.join(" ", resource.path("url").asText(), resource.path("status").asText(), resource.path("contentType").asText(),
-                        resource.path("sha256").asText()))
+                .map(resource -> String.join(" ", resource.path("url").asString(), resource.path("status").asString(), resource.path("contentType").asString(),
+                        resource.path("sha256").asString()))
                 .sorted(Comparator.naturalOrder()).toList();
     }
 
@@ -200,7 +200,7 @@ class SameFilesAsJavaScriptBrowserTest {
             answer = "{\"launchId\":\"l1\",\"isNew\":true}";
         } else if (path.endsWith("/resources/missing")) {
             List<String> hashes = new ArrayList<>();
-            JSON.readTree(body).path("sha256").forEach(hash -> hashes.add(hash.asText()));
+            JSON.readTree(body).path("sha256").forEach(hash -> hashes.add(hash.asString()));
             answer = JSON.writeValueAsString(Map.of("sha256", hashes));
         } else if (method.equals("PUT")) {
             status = 201;
