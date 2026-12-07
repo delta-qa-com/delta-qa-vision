@@ -4,7 +4,7 @@ The capture script (`capture/delta-qa-capture.js`), which every SDK carries, bun
 
 | Component | Version | Licence |
 |---|---|---|
-| `@csstools/css-tokenizer` | 4.0.2 | MIT |
+| `@csstools/css-tokenizer` | 4.0.3 | MIT |
 | `dom-accessibility-api` | 0.7.1 | MIT |
 | `parse-srcset` | 1.0.2 | MIT |
 
