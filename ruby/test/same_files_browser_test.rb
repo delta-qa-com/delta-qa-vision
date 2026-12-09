@@ -61,7 +61,8 @@ class SameFilesBrowserTest < Minitest::Test
   # The Node driver of playwright-ruby-client: the JavaScript SDK's own Playwright, which drives the installed Chrome.
   PLAYWRIGHT_CLI = File.join(JS_SDK, "node_modules/.bin/playwright")
   PNG = Base64.strict_decode64("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
-  PLAYS = File.exist?(CHROME) && File.exist?(File.join(JS_SDK, "dist/esm/core/launch.js")) && File.exist?(PLAYWRIGHT_CLI)
+  # The build as a whole, never one of its files: a file renamed by the JavaScript SDK fails the script loudly, it never skips the test.
+  PLAYS = File.exist?(CHROME) && File.directory?(File.join(JS_SDK, "dist/esm")) && File.exist?(PLAYWRIGHT_CLI)
   WINDOW = [1280, 720].freeze
   CHROME_ARGS = ["--headless=new", "--window-size=#{WINDOW.join(",")}", "--force-device-scale-factor=1"].freeze
 
@@ -327,17 +328,20 @@ class SameFilesBrowserTest < Minitest::Test
   # Checks the page the test holds, #now left out by the zone given, and compares what was sent with what the
   # JavaScript SDK sends of the same page at the same size: the check sent.
   def checked(held, ignored, size: nil)
-    results = DeltaQa::Vision.open(held, id: "shop", name: "Shop", commit: "c0ffee", branch: "main", env: @env, sizes: size && [size]) do |vision|
-      vision.check("Shop", ignore: [ignored])
+    sent = nil
+    test = DeltaQa::Vision.open(held, id: "shop", name: "Shop", commit: "c0ffee", branch: "main", env: @env, sizes: size && [size]) do |vision|
+      sent = vision.check("Shop", ignore: [ignored])
     end
 
-    assert_equal ["NEW"], results.launches.map(&:result)
-    launch = only("POST", "/api/vision/v1/launches")
-    assert_equal "main", launch["branch"]
-    refute launch.key?("saveNewTests"), "a program never poses the reference"
-    opened = launch["environment"]
+    assert_instance_of DeltaQa::Vision::Test, test
+    assert_equal [["c1", true, "https://app.delta-qa.example/comparisons/c1"]], sent.sizes.map { |s| [s.check_id, s.is_new, s.comparison_url] }
+    assert_equal ["POST /api/vision/v1/resources/missing", "POST /api/vision/v1/checks"], @received.reject { |m, _, _| m == "PUT" }.map { |m, p, _| "#{m} #{p}" },
+                 "only the resources and the check, nothing opened, nothing closed"
+    check = only("POST", "/api/vision/v1/checks")
+    assert_equal %w[shop Shop c0ffee main Shop], check.values_at("testKey", "testName", "commit", "branch", "name")
+    refute check.key?("saveNewTests"), "a program never poses the reference"
+    opened = check["environment"]
     assert_equal size.nil? ? WINDOW : [size.width, size.height], [opened["width"], opened["height"]]
-    check = only("POST", "/api/vision/v1/launches/l1/checks")
     reference = self.class.taken_by_javascript(opened["width"], opened["height"])
     assert_equal reference["html"], check["html"]
     assert_equal identified(reference["resources"]), identified(check["resources"])
@@ -359,21 +363,17 @@ class SameFilesBrowserTest < Minitest::Test
     JSON.parse(matching[0][2])
   end
 
-  # A local Delta-QA: it opens launch l1, lacks every resource, takes the check, and decides NEW.
+  # A local Delta-QA: it lacks every resource, and takes the check as new.
   def answer_as_delta_qa(method, path, body)
     @received << [method, path, body]
-    if method == "POST" && path.end_with?("/launches")
-      [201, "application/json", '{"launchId":"l1","isNew":true}']
-    elsif path.end_with?("/resources/missing")
+    if path.end_with?("/resources/missing")
       [200, "application/json", JSON.generate({ "sha256" => JSON.parse(body)["sha256"] })]
     elsif method == "PUT"
       [201, "application/json", ""]
-    elsif path.end_with?("/checks")
-      [201, "application/json", '{"step":1}']
-    elsif path.end_with?("/close")
-      [200, "application/json", ""]
+    elsif method == "POST" && path.end_with?("/checks")
+      [201, "application/json", '{"checkId":"c1","isNew":true,"comparisonUrl":"https://app.delta-qa.example/comparisons/c1"}']
     else
-      [200, "application/json", '{"launchId":"l1","result":"NEW","isNew":true,"comparisonUrl":"https://app.delta-qa.example/comparisons/l1"}']
+      [404, "application/json", '{"code":"NOT_FOUND","message":"no such route","params":{},"ticket":"t1"}']
     end
   end
 end

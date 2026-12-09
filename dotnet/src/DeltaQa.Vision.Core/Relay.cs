@@ -283,7 +283,7 @@ internal static class Relay
         string? timezone = read["timezone"]?.GetValue<string>();
         if (!(width > 0 && height > 0 && !string.IsNullOrEmpty(language) && !string.IsNullOrEmpty(timezone)))
         {
-            throw new InvalidOperationException($"The browser of the test gives no environment to open a launch in: {read.ToJsonString()}");
+            throw new InvalidOperationException($"The browser of the test gives no environment to send a check in: {read.ToJsonString()}");
         }
         return new JsonObject
         {
@@ -795,10 +795,7 @@ internal static class Relay
 
     private static List<string> Strings(JsonNode? node) => node is JsonArray array ? array.Select(item => item!.GetValue<string>()).ToList() : [];
 
-    // --- The launches ------------------------------------------------------------------------------------------------
-
-    private static readonly TimeSpan ResultTimeout = TimeSpan.FromMinutes(15);
-    private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(2);
+    // --- The checks --------------------------------------------------------------------------------------------------
 
     internal sealed record TakenPage(PageSnapshot Snapshot, List<ReadResource> Resources, List<string> Unreachable, JsonObject? Zones);
 
@@ -809,17 +806,6 @@ internal static class Relay
         PageSnapshot snapshot = await TakeSnapshotAsync(driver);
         (List<ReadResource> resources, List<string> unreachable) = await ReadResourcesAsync(driver, snapshot.EngineStyles);
         return new TakenPage(snapshot, resources, unreachable, zones);
-    }
-
-    internal static string CommitUrl(LaunchResult result, string commit)
-    {
-        string suffix = $"/comparisons/{result.LaunchId}";
-        if (!result.ComparisonUrl.EndsWith(suffix, StringComparison.Ordinal))
-        {
-            throw new InvalidOperationException($"Delta-QA gave launch {result.LaunchId} the comparison address {result.ComparisonUrl}, not <app>{suffix}: "
-                                                + $"the SDK cannot compose the link of commit {commit}");
-        }
-        return $"{result.ComparisonUrl[..^suffix.Length]}/ci/commit/{Uri.EscapeDataString(commit)}";
     }
 
     private static void RequireSizes(IReadOnlyList<Size> sizes)
@@ -837,51 +823,54 @@ internal static class Relay
             }
             if (!seen.Add(size))
             {
-                throw new ArgumentException($"The size {size} is declared twice: each size is one launch");
+                throw new ArgumentException($"The size {size} is declared twice: each size is one check");
             }
         }
     }
 
-    /// <summary>The launches of a Vision test: one per size, the page at its own size when none is declared.</summary>
-    internal sealed class Launches
+    /// <summary>
+    /// The checks of a Vision test: each sent alone, one per size, the page at its own size when none is declared. Opened
+    /// without a request to Delta-QA: it keeps the fields of the test and the environment of each size.
+    /// </summary>
+    internal sealed class Checks
     {
         private readonly VisionGate _gate;
-        private readonly List<(Size Size, string LaunchId)> _launches;
+        private readonly JsonObject _test;
+        private readonly List<(Size Size, JsonObject Environment)> _sizes;
         private readonly bool _resizes;
 
-        private Launches(VisionGate gate, List<(Size, string)> launches, bool resizes)
+        private Checks(VisionGate gate, JsonObject test, List<(Size, JsonObject)> sizes, bool resizes)
         {
             _gate = gate;
-            _launches = launches;
+            _test = test;
+            _sizes = sizes;
             _resizes = resizes;
         }
 
-        internal static async Task<Launches> OpenAsync(VisionGate gate, IPageDriver driver, JsonObject request, IReadOnlyList<Size>? sizes)
+        internal static async Task<Checks> OpenAsync(VisionGate gate, IPageDriver driver, JsonObject test, IReadOnlyList<Size>? sizes)
         {
             if (sizes is not null)
             {
                 RequireSizes(sizes);
             }
             JsonObject environment = await ReadEnvironmentAsync(driver);
-            var sent = (JsonObject)request.DeepClone();
-            if (sent["baseBranch"] is null || sent["baseBranch"]!.GetValue<string>() == sent["branch"]?.GetValue<string>())
+            var kept = (JsonObject)test.DeepClone();
+            if (kept["baseBranch"] is null || kept["baseBranch"]!.GetValue<string>() == kept["branch"]?.GetValue<string>())
             {
-                sent.Remove("baseBranch");
+                kept.Remove("baseBranch");
             }
-            var launches = new List<(Size, string)>();
+            var atSizes = new List<(Size, JsonObject)>();
             foreach (Size size in sizes ?? [new Size(environment["width"]!.GetValue<int>(), environment["height"]!.GetValue<int>())])
             {
-                var opening = (JsonObject)sent.DeepClone();
                 var at = (JsonObject)environment.DeepClone();
                 at["width"] = size.Width;
                 at["height"] = size.Height;
-                opening["environment"] = at;
-                launches.Add((size, (await gate.OpenLaunchAsync(opening))["launchId"]!.GetValue<string>()));
+                atSizes.Add((size, at));
             }
-            return new Launches(gate, launches, sizes is not null);
+            return new Checks(gate, kept, atSizes, sizes is not null);
         }
 
-        internal async Task<List<SentCheck>> CheckAsync(IPageDriver driver, string name, IReadOnlyList<object> ignore, IReadOnlyList<object> check)
+        internal async Task<List<SentCheck>> SendAsync(IPageDriver driver, string name, IReadOnlyList<object> ignore, IReadOnlyList<object> check)
         {
             var taken = new List<TakenPage>();
             if (_resizes)
@@ -889,7 +878,7 @@ internal static class Relay
                 Size before = await driver.ViewportAsync();
                 try
                 {
-                    foreach ((Size size, _) in _launches)
+                    foreach ((Size size, _) in _sizes)
                     {
                         await driver.ResizeAsync(size);
                         taken.Add(await TakePageAsync(driver, ignore, check, size));
@@ -911,71 +900,26 @@ internal static class Relay
             }
             await SendMissingAsync(_gate, unique.Values.ToList());
             var sent = new List<SentCheck>();
-            for (int at = 0; at < _launches.Count; at++)
+            for (int at = 0; at < _sizes.Count; at++)
             {
                 TakenPage page = taken[at];
-                var request = new JsonObject
-                {
-                    ["name"] = name,
-                    ["url"] = page.Snapshot.Url,
-                    ["title"] = page.Snapshot.Title,
-                    ["html"] = page.Snapshot.Html,
-                    ["engineStyles"] = page.Snapshot.EngineStyles,
-                    ["resources"] = new JsonArray(page.Resources.Select(r => (JsonNode?)Cited(r)).ToArray()),
-                };
+                var request = (JsonObject)_test.DeepClone();
+                request["environment"] = _sizes[at].Environment.DeepClone();
+                request["name"] = name;
+                request["url"] = page.Snapshot.Url;
+                request["title"] = page.Snapshot.Title;
+                request["html"] = page.Snapshot.Html;
+                request["engineStyles"] = page.Snapshot.EngineStyles;
+                request["resources"] = new JsonArray(page.Resources.Select(r => (JsonNode?)Cited(r)).ToArray());
                 if (page.Zones is not null)
                 {
                     request["zones"] = page.Zones;
                 }
-                JsonNode added = await _gate.AddCheckAsync(_launches[at].LaunchId, request);
-                sent.Add(new SentCheck(_launches[at].Size, added["step"]!.GetValue<int>(), page.Snapshot.UnreadableCanvases, page.Unreachable));
+                JsonNode received = await _gate.SendCheckAsync(request);
+                sent.Add(new SentCheck(_sizes[at].Size, received["checkId"]!.GetValue<string>(), received["isNew"]!.GetValue<bool>(),
+                                       received["comparisonUrl"]!.GetValue<string>(), page.Snapshot.UnreadableCanvases, page.Unreachable));
             }
             return sent;
-        }
-
-        internal async Task<List<LaunchResult>> CloseAsync()
-        {
-            foreach ((_, string launchId) in _launches)
-            {
-                try
-                {
-                    await _gate.CloseLaunchAsync(launchId);
-                }
-                catch (DeltaQaApiException refused) when (refused.Code == "LAUNCH_CLOSED")
-                {
-                    // Closed by the server, left without a check for its delay, and compared the same way.
-                }
-            }
-            var results = new List<LaunchResult>();
-            foreach ((Size size, string launchId) in _launches)
-            {
-                JsonNode read = await WaitForResultAsync(launchId);
-                results.Add(new LaunchResult(size, launchId, read["result"]!.GetValue<string>(), read["isNew"]?.GetValue<bool>() == true,
-                                             read["comparisonUrl"]!.GetValue<string>()));
-            }
-            return results;
-        }
-
-        private async Task<JsonNode> WaitForResultAsync(string launchId)
-        {
-            DateTime deadline = DateTime.UtcNow + ResultTimeout;
-            string? last = null;
-            while (true)
-            {
-                TimeSpan remaining = deadline - DateTime.UtcNow;
-                if (remaining <= TimeSpan.Zero)
-                {
-                    throw new LaunchResultTimeoutException(launchId, ResultTimeout, last);
-                }
-                JsonNode read = await _gate.ReadLaunchAsync(launchId, remaining);
-                last = read["result"]!.GetValue<string>();
-                if (last != "RUNNING")
-                {
-                    return read;
-                }
-                TimeSpan left = deadline - DateTime.UtcNow;
-                await Task.Delay(left < PollInterval ? (left > TimeSpan.Zero ? left : TimeSpan.Zero) : PollInterval);
-            }
         }
     }
 }

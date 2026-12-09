@@ -6,6 +6,7 @@ import { parse } from "yaml";
 const root = new URL("../", import.meta.url);
 const pkg = JSON.parse(readFileSync(new URL("package.json", root), "utf8")) as {
   exports: Record<string, { import: { types: string; default: string }; require: { types: string; default: string } }>;
+  bin: Record<string, string>;
   engines: { node: string };
   peerDependencies: Record<string, string>;
   peerDependenciesMeta?: Record<string, { optional: boolean }>;
@@ -40,6 +41,12 @@ describe("the package", () => {
       });
       expect(existsSync(new URL(`src/${source}.ts`, root)), `src/${source}.ts`).toBe(true);
     }
+  });
+
+  it("declares one command, `wait` for the last step of a CI — what `npx @delta-qa/vision` runs —, built from a source file that starts as a script", () => {
+    expect(pkg.bin).toEqual({ "delta-qa-vision": "dist/esm/bin.js" });
+    const source = readFileSync(new URL("src/bin.ts", root), "utf8");
+    expect(source.startsWith("#!/usr/bin/env node\n")).toBe(true);
   });
 
   it("ships its builds, its license and its notice, each present — the migration guide lives on the website", () => {

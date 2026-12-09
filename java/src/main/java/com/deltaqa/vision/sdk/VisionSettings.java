@@ -16,7 +16,7 @@ import java.util.Objects;
  * @param tag the tag of the commit, {@code null} without one
  * @param branch the branch of the run, as the CI gives it; never {@code null}
  * @param baseBranch the branch the run is merged into, {@code null} without one
- * @param sizes the sizes each page is taken at, one launch each; {@code null}, the page's own size
+ * @param sizes the sizes each page is taken at, one check each; {@code null}, the page's own size
  */
 public record VisionSettings(String id, String name, String app, String commit, String tag, String branch, String baseBranch, List<Size> sizes) {
 

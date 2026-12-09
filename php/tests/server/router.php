@@ -21,19 +21,15 @@ $method = $_SERVER['REQUEST_METHOD'];
 $body = (string) file_get_contents('php://input');
 file_put_contents((string) getenv('DELTAQA_TEST_LOG'), json_encode([$method, $path, base64_encode($body)]) . "\n", FILE_APPEND | LOCK_EX);
 header('Content-Type: application/json');
-if ($method === 'POST' && str_ends_with($path, '/launches')) {
+if ($method === 'POST' && $path === '/api/vision/v1/checks') {
     http_response_code(201);
-    echo '{"launchId":"l1","isNew":true}';
-} elseif (str_ends_with($path, '/resources/missing')) {
+    echo '{"checkId":"k1","isNew":true,"comparisonUrl":"https://app.delta-qa.example/comparisons/k1"}';
+} elseif ($method === 'POST' && $path === '/api/vision/v1/resources/missing') {
     echo json_encode(['sha256' => json_decode($body, true)['sha256']]);
-} elseif ($method === 'PUT') {
+} elseif ($method === 'PUT' && str_starts_with($path, '/api/vision/v1/resources/')) {
     http_response_code(201);
-} elseif (str_ends_with($path, '/checks')) {
-    http_response_code(201);
-    echo '{"step":1}';
-} elseif (str_ends_with($path, '/close')) {
-    http_response_code(200);
 } else {
-    echo '{"launchId":"l1","result":"NEW","isNew":true,"comparisonUrl":"https://app.delta-qa.example/comparisons/l1"}';
+    http_response_code(404);
+    echo '{"code":"NOT_FOUND","message":"No route of the Vision API","params":{},"ticket":"t1"}';
 }
 return true;

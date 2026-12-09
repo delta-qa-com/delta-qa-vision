@@ -1,30 +1,29 @@
-"""Delta-QA Vision for Python: a Selenium or Playwright test (Chrome, Chromium, Edge) sends its pages to Delta-QA and reads the verdict.
+"""Delta-QA Vision for Python: a Selenium or Playwright test (Chrome, Chromium, Edge) sends its pages to Delta-QA, one check at a time.
 
-    with delta_qa_vision.open(driver_or_page, VisionSettings(id="checkout", name="Checkout", commit=sha, branch=branch)) as vision:
-        vision.check("Cart", CheckSettings(ignore=["#now"]))
+    vision = delta_qa_vision.open(driver_or_page, VisionSettings(id="checkout", name="Checkout", commit=sha, branch=branch))
+    vision.check("Cart", CheckSettings(ignore=["#now"]))
+
+Delta-QA compares each check in the background: the last step of the CI reads the result of the commit
+(npx @delta-qa/vision wait --commit <sha>).
 """
 
 from __future__ import annotations
 
 import os
 import sys
-from dataclasses import dataclass, field
-from typing import Any, List, Mapping, Optional, Sequence, Set
+from dataclasses import dataclass
+from typing import Any, List, Mapping, Optional, Sequence
 
 from ._gate import VisionGate
-from ._relay import LaunchResult, Launches, SentCheck, Size, commit_url
+from ._relay import Checks, SentCheck, Size
 from ._playwright import PlaywrightPageDriver, is_async_page, is_sync_page
 from ._selenium import SeleniumPageDriver
-from .errors import (DeltaQaApiError, DeltaQaConfigurationError, DeltaQaUnreachableError, DuplicateCheckNameError, LaunchResultTimeoutError,
-                     ResourceTooLargeError, ResourceUnreadableError, UnsupportedBrowserError, UnsupportedDensityError, VisionTestFailedError,
-                     ZoneNotFoundError)
+from .errors import (DeltaQaApiError, DeltaQaConfigurationError, DeltaQaUnreachableError, ResourceTooLargeError,
+                     ResourceUnreadableError, UnsupportedBrowserError, UnsupportedDensityError, ZoneNotFoundError)
 
-__all__ = ["open", "VisionSettings", "CheckSettings", "VisionTest", "VisionCheck", "VisionResults", "Size", "LaunchResult", "SentCheck",
-           "DeltaQaApiError", "DeltaQaConfigurationError", "DeltaQaUnreachableError", "DuplicateCheckNameError", "LaunchResultTimeoutError",
-           "ResourceTooLargeError", "ResourceUnreadableError", "UnsupportedBrowserError", "UnsupportedDensityError", "VisionTestFailedError",
-           "ZoneNotFoundError"]
-
-_PASSING = {"NEW", "PASSED"}
+__all__ = ["open", "VisionSettings", "CheckSettings", "VisionTest", "VisionCheck", "Size", "SentCheck",
+           "DeltaQaApiError", "DeltaQaConfigurationError", "DeltaQaUnreachableError",
+           "ResourceTooLargeError", "ResourceUnreadableError", "UnsupportedBrowserError", "UnsupportedDensityError", "ZoneNotFoundError"]
 
 
 def _require_text(value: Any, setting: str, optional: bool = False) -> None:
@@ -37,7 +36,7 @@ def _require_text(value: Any, setting: str, optional: bool = False) -> None:
 
 @dataclass(frozen=True, kw_only=True)
 class VisionSettings:
-    """A Vision test: its id (its reference across runs), its name, the commit and the branch it tests; its tag and base branch.
+    """A Vision test: its id (what recognises it across runs), its name, the commit and the branch it tests; its tag and base branch.
 
     Every setting is given by its name: two texts side by side, such as the tag and the branch, are never taken one for the other."""
 
@@ -78,27 +77,19 @@ class VisionCheck:
     sizes: List[SentCheck]
 
 
-@dataclass(frozen=True)
-class VisionResults:
-    test_name: str
-    commit: str
-    commit_url: str
-    launches: List[LaunchResult]
-
-
 def open(driver, settings: VisionSettings, env: Optional[Mapping[str, str]] = None) -> "VisionTest":  # noqa: A001 - the name of the Vision API
-    """Opens a Vision test on the page of a test — a Selenium WebDriver or a Playwright page (sync API): one launch per size,
-    the page at its own size when none is declared."""
+    """Prepares a Vision test on the page of a test — a Selenium WebDriver or a Playwright page (sync API): its settings, the
+    environment read in its browser, the page at its own size when no size is declared. Nothing is sent: each check is sent alone."""
     page = _page_driver(driver)
     gate = VisionGate.from_environment(os.environ if env is None else env)
-    request = {}
+    test = {}
     if settings.app is not None:
-        request["appName"] = settings.app
-    request.update(testKey=settings.id, testName=settings.name, commit=settings.commit, branch=settings.branch)
+        test["appName"] = settings.app
+    test.update(testKey=settings.id, testName=settings.name, commit=settings.commit, branch=settings.branch)
     for key, value in (("tag", settings.tag), ("baseBranch", settings.base_branch)):
         if value is not None:
-            request[key] = value
-    return VisionTest(page, Launches.open(gate, page, request, settings.sizes), settings.name, settings.commit)
+            test[key] = value
+    return VisionTest(page, Checks.of(gate, page, test, settings.sizes))
 
 
 def _page_driver(driver):
@@ -122,54 +113,23 @@ def _is_selenium_driver(driver) -> bool:
 
 
 class VisionTest:
-    """An open Vision test: its checks, then its close, which waits for the verdict and raises when a launch is not passed."""
+    """A Vision test: each check is sent alone, one per size. Nothing opens or closes it; the with block is kept for the tests
+    that use it, and sends nothing when it ends."""
 
-    def __init__(self, driver, launches: Launches, name: str, commit: str) -> None:
+    def __init__(self, driver, checks: Checks) -> None:
         self._driver = driver
-        self._launches = launches
-        self._name = name
-        self._commit = commit
-        self._names: Set[str] = set()
-        self._closed: Optional[VisionResults] = None
-        self._failure: Optional[BaseException] = None
+        self._checks = checks
 
     def check(self, name: str, settings: CheckSettings = CheckSettings()) -> VisionCheck:
+        """Takes the page at each size and sends it as the check of this name; Delta-QA compares it in the background. A name
+        sent again in the test is sent again: the last check of a name replaces the former one."""
         if not isinstance(name, str) or name == "":
-            raise ValueError("A check of the Vision API needs its name, a text that is not empty")
-        if self.is_closed:
-            raise RuntimeError("check after close: this Vision test is closed — open another one")
-        if name in self._names:
-            raise DuplicateCheckNameError(name)
-        self._names.add(name)
+            raise ValueError(f"A check of the Vision API needs its name, a text that is not empty, got {name!r}")
         region = [] if settings.region is None else [settings.region]
-        return VisionCheck(name, self._launches.check(self._driver, name, list(settings.ignore), region))
-
-    @property
-    def is_closed(self) -> bool:
-        return self._closed is not None or self._failure is not None
-
-    def close(self) -> VisionResults:
-        """Closes the launches and waits for their verdict; a second call gives the same results, or raises the same failure."""
-        if self._failure is not None:
-            raise self._failure
-        if self._closed is not None:
-            return self._closed
-        try:
-            read = self._launches.close()
-        except Exception as error:  # the failure of the close is kept for a second call, then raised again
-            self._failure = error
-            raise
-        results = VisionResults(self._name, self._commit, commit_url(read[0], self._commit), read)
-        if any(launch.result not in _PASSING for launch in read):
-            self._failure = VisionTestFailedError(results)
-            raise self._failure
-        self._closed = results
-        return results
+        return VisionCheck(name, self._checks.check(self._driver, name, list(settings.ignore), region))
 
     def __enter__(self) -> "VisionTest":
         return self
 
     def __exit__(self, kind, error, trace) -> None:
-        if kind is None:
-            self.close()
-        # A test that already failed keeps its own error: the launches stay open, closed by Delta-QA after its delay.
+        """Nothing to close: every check was sent when it was taken."""

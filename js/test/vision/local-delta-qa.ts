@@ -1,122 +1,137 @@
 import { readFileSync } from "node:fs";
 import { parse } from "yaml";
-import type { CheckRequest, OpenLaunchRequest, Result } from "../../src/core/contract.js";
+import type { CommitCheck, CommitDetail, Result, SendCheckRequest } from "../../src/core/contract.js";
 import { sha256Hex } from "../../src/core/resources.js";
 import { startGate, type Answer, type LocalGate, type Received } from "../gate-server.js";
 
 /** The address of the application a local Delta-QA links to. */
 export const APP_URL = "https://app.delta-qa.example";
 
-/** What the local Delta-QA decides about a launch at its close — RUNNING while it has not yet. */
+/** What the local Delta-QA decides about a check — RUNNING while it compares. */
 export interface Decision {
   result: Result;
   isNew: boolean;
 }
 
-/** A launch the local Delta-QA opened: what opened it, its checks, and whether it was closed. */
-export interface LocalLaunch {
-  launchId: string;
-  request: OpenLaunchRequest;
-  checks: CheckRequest[];
-  closed: boolean;
-  /** How many times its result was read once closed. */
-  reads: number;
+/** A check the local Delta-QA received: what it sent, and the identifier it was given. */
+export interface LocalCheck {
+  checkId: string;
+  request: SendCheckRequest;
 }
 
 /** A local Delta-QA: the gate, and what it holds. */
 export interface LocalDeltaQa {
   gate: LocalGate;
-  launches: LocalLaunch[];
+  /** The checks received, in order — a check sent again to its box included. */
+  checks: LocalCheck[];
   /** The resources received, by hash. */
   stored: Map<string, Buffer>;
   /** The hashes received by `PUT /resources/{sha256}`, in order — one per sending. */
   sent: string[];
-  /**
-   * Closes every launch still open, as the server closes the launches left without a check for its
-   * delay: their close is then refused (`LAUNCH_CLOSED`), their result read.
-   */
-  closeIdleLaunches(): void;
+  /** How many times each commit was read (`GET /commits/{commit}`). */
+  reads: Map<string, number>;
   close(): Promise<void>;
 }
 
+/** The statuses of a commit, the first that one of its checks holds winning; NEW only when all are NEW. */
+const STATUS_ORDER = ["RUNNING", "FAILED", "REJECTED", "UNRESOLVED"] as const;
+
 /**
- * Starts a gate that plays Delta-QA as a Vision test meets it: it opens launches, answers the hashes it
- * lacks, stores the resources (their hash recomputed), refuses a check citing a hash it does not hold or
- * a zone whose selector set Delta-QA would refuse ({@link refusedZoneOf}), refuses the close of a launch
- * already closed (`LAUNCH_CLOSED`), and decides each closed launch by `decide`; `comparisonUrl` is `<app>/comparisons/<launchId>`, as the
- * server composes it.
+ * Starts a gate that plays Delta-QA as a Vision test meets it: it answers the hashes it lacks, stores
+ * the resources (their hash recomputed), receives each check alone (`POST /checks`) — refusing one
+ * without a name, a commit or a branch, citing a hash it does not hold, or with a zone whose selector set
+ * Delta-QA would refuse ({@link refusedZoneOf}) — and reads a commit (`GET /commits/{commit}`): the last
+ * check of each box, each decided by `decide` given how many times the commit was read, its status
+ * calculated as the contract says; COMMIT_NOT_FOUND without any. `comparisonUrl` is
+ * `<app>/comparisons/<checkId>`.
  */
-export async function startDeltaQa(decide: (request: OpenLaunchRequest, launch: LocalLaunch) => Decision): Promise<LocalDeltaQa> {
-  const launches: LocalLaunch[] = [];
+export async function startDeltaQa(decide: (request: SendCheckRequest, reads: number) => Decision): Promise<LocalDeltaQa> {
+  const checks: LocalCheck[] = [];
   const stored = new Map<string, Buffer>();
   const sent: string[] = [];
-  const launchOf = (path: string): LocalLaunch => {
-    const launch = launches.find((one) => path === `/launches/${one.launchId}` || path.startsWith(`/launches/${one.launchId}/`));
-    if (!launch) {
-      throw new Error(`No launch at ${path}`);
-    }
-    return launch;
-  };
+  const reads = new Map<string, number>();
+  const refusal = (status: number, code: string, params: Record<string, unknown> = {}): Answer => ({
+    status,
+    body: { code, message: "", params, ticket: "t-1" },
+  });
   const gate = await startGate((request: Received): Answer => {
     const path = request.path.replace("/api/vision/v1", "");
-    if (request.method === "POST" && path === "/launches") {
-      const launch: LocalLaunch = { launchId: `cmp-${launches.length + 1}`, request: request.body as OpenLaunchRequest, checks: [], closed: false, reads: 0 };
-      launches.push(launch);
-      return { status: 201, body: { launchId: launch.launchId, isNew: decide(launch.request, launch).isNew } };
-    }
     if (request.method === "POST" && path === "/resources/missing") {
       return { status: 200, body: { sha256: (request.body as { sha256: string[] }).sha256.filter((hash) => !stored.has(hash)) } };
     }
     if (request.method === "PUT" && path.startsWith("/resources/")) {
       const hash = path.slice("/resources/".length);
       if (sha256Hex(request.bytes) !== hash) {
-        return { status: 400, body: { code: "RESOURCE_HASH_MISMATCH", message: "", params: {}, ticket: "t-1" } };
+        return refusal(400, "RESOURCE_HASH_MISMATCH");
       }
       stored.set(hash, request.bytes);
       sent.push(hash);
       return { status: 201 };
     }
-    if (request.method === "POST" && path.endsWith("/checks")) {
-      const launch = launchOf(path);
-      const check = request.body as CheckRequest;
+    if (request.method === "POST" && path === "/checks") {
+      const check = request.body as SendCheckRequest;
+      if (!check.commit) {
+        return refusal(400, "COMMIT_REQUIRED");
+      }
+      if (!check.branch) {
+        return refusal(400, "BRANCH_REQUIRED");
+      }
+      if (!check.name) {
+        return refusal(400, "VALIDATION_ERROR", { field: "name" });
+      }
       const refusedZone = refusedZoneOf(check);
       if (refusedZone !== undefined) {
-        return { status: 400, body: { code: "VALIDATION_ERROR", message: "", params: { field: refusedZone }, ticket: "t-3" } };
+        return refusal(400, "VALIDATION_ERROR", { field: refusedZone });
       }
       const unknown = check.resources.filter((resource) => !stored.has(resource.sha256));
-      if (unknown.length > 0 || launch.closed) {
-        return { status: 400, body: { code: unknown.length > 0 ? "RESOURCE_MISSING" : "LAUNCH_CLOSED", message: "", params: {}, ticket: "t-2" } };
+      if (unknown.length > 0) {
+        return refusal(400, "RESOURCE_MISSING", { resources: unknown.map((resource) => resource.url) });
       }
-      launch.checks.push(check);
-      return { status: 201, body: { step: launch.checks.length } };
+      const checkId = `chk-${checks.length + 1}`;
+      checks.push({ checkId, request: check });
+      return { status: 201, body: { checkId, isNew: decide(check, 0).isNew, comparisonUrl: `${APP_URL}/comparisons/${checkId}` } };
     }
-    if (request.method === "POST" && path.endsWith("/close")) {
-      const launch = launchOf(path);
-      if (launch.closed) {
-        return { status: 409, body: { code: "LAUNCH_CLOSED", message: "The launch is closed.", params: { launchId: launch.launchId }, ticket: "t-4" } };
-      }
-      launch.closed = true;
-      return { status: 202 };
-    }
-    if (request.method === "GET" && path.startsWith("/launches/")) {
-      const launch = launchOf(path);
-      if (launch.closed) {
-        launch.reads += 1;
-      }
-      const decision = launch.closed ? decide(launch.request, launch) : { result: "RUNNING" as const, isNew: false };
-      return {
-        status: 200,
-        body: { launchId: launch.launchId, ...decision, comparisonUrl: `${APP_URL}/comparisons/${launch.launchId}` },
-      };
+    if (request.method === "GET" && path.startsWith("/commits/")) {
+      const commit = decodeURIComponent(path.slice("/commits/".length));
+      const read = (reads.get(commit) ?? 0) + 1;
+      reads.set(commit, read);
+      const detail = commitOf(commit, checks, (check) => decide(check, read));
+      return detail === undefined ? refusal(404, "COMMIT_NOT_FOUND", { commit }) : { status: 200, body: detail };
     }
     throw new Error(`Unexpected request: ${request.method} ${request.path}`);
   });
-  const closeIdleLaunches = () => {
-    for (const launch of launches) {
-      launch.closed = true;
-    }
-  };
-  return { gate, launches, stored, sent, closeIdleLaunches, close: () => gate.close() };
+  return { gate, checks, stored, sent, reads, close: () => gate.close() };
+}
+
+/** The commit as `GET /commits/{commit}` answers it: the last check of each box; undefined without any. */
+function commitOf(commit: string, checks: readonly LocalCheck[], decide: (request: SendCheckRequest) => Decision): CommitDetail | undefined {
+  const last = new Map<string, LocalCheck>();
+  for (const check of checks.filter((one) => one.request.commit === commit)) {
+    const { appName, testKey, environment, browser, name } = check.request;
+    const box = JSON.stringify([appName, testKey, environment, browser ?? "CHROMIUM", name]);
+    last.delete(box);
+    last.set(box, check);
+  }
+  if (last.size === 0) {
+    return undefined;
+  }
+  const counted: CommitCheck[] = [...last.values()].map(({ checkId, request }) => ({
+    checkId,
+    name: request.name,
+    ...(request.appName === undefined ? {} : { appName: request.appName }),
+    testKey: request.testKey,
+    testName: request.testName,
+    environment: request.environment,
+    browser: request.browser ?? "CHROMIUM",
+    branch: request.branch,
+    ...(request.baseBranch === undefined ? {} : { baseBranch: request.baseBranch }),
+    ...decide(request),
+    comparisonUrl: `${APP_URL}/comparisons/${checkId}`,
+  }));
+  const results = counted.map((check) => check.result);
+  const status = STATUS_ORDER.find((one) => results.includes(one)) ?? (results.every((one) => one === "NEW") ? "NEW" : "PASSED");
+  const tags = [...new Set(checks.flatMap((check) => (check.request.commit === commit && check.request.tag ? [check.request.tag] : [])))];
+  return { commit, tags, firstScanAt: "2026-01-01T00:00:00Z", status, checks: counted, notRendered: [] };
 }
 
 /** The schemas of openapi/v1.yaml, as far as a zone reads them. */
@@ -147,7 +162,7 @@ function offContract(name: string, value: unknown, field: string): string | unde
  * require (`additionalProperties: false`), a selector set without candidates or without a CSS one —
  * undefined when every zone is accepted.
  */
-export function refusedZoneOf(check: CheckRequest): string | undefined {
+export function refusedZoneOf(check: SendCheckRequest): string | undefined {
   for (const kind of ["ignore", "check"] as const) {
     for (const [rank, zone] of (check.zones?.[kind] ?? []).entries()) {
       const field = `zones.${kind}[${rank}]`;

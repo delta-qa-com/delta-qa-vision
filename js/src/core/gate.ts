@@ -1,4 +1,4 @@
-import type { Check, CheckRequest, DeclareResourcesRequest, ErrorBody, Launch, LaunchResult, MissingResources, OpenLaunchRequest } from "./contract.js";
+import type { CommitDetail, DeclareResourcesRequest, ErrorBody, MissingResources, SendCheckRequest, SentCheck } from "./contract.js";
 import { DeltaQaApiError, DeltaQaUnreachableError } from "./errors.js";
 import { readApiKey, readServerUrl, type Env } from "./settings.js";
 
@@ -43,11 +43,6 @@ export class VisionGate {
     return new VisionGate(readServerUrl(env), readApiKey(env));
   }
 
-  /** `POST /launches`: opens a launch of a Vision test, in an environment, under a branch. */
-  async openLaunch(request: OpenLaunchRequest): Promise<Launch> {
-    return this.#json(await this.#call("POST", "/launches", { json: request }));
-  }
-
   /** `POST /resources/missing`: the hashes declared that the workspace lacks, in the order declared — those to send. */
   async declareResources(request: DeclareResourcesRequest): Promise<MissingResources> {
     return this.#json(await this.#call("POST", "/resources/missing", { json: request }));
@@ -62,19 +57,18 @@ export class VisionGate {
     await this.#call("PUT", `/resources/${encodeURIComponent(sha256)}`, { bytes, contentType }, undefined, `the resource ${url}`);
   }
 
-  /** `POST /launches/{launchId}/checks`: a page becomes a step of the launch; nothing is compared before the close. */
-  async addCheck(launchId: string, request: CheckRequest): Promise<Check> {
-    return this.#json(await this.#call("POST", `/launches/${encodeURIComponent(launchId)}/checks`, { json: request }));
+  /** `POST /checks`: sends a check, alone; Delta-QA compares it in the background. */
+  async sendCheck(request: SendCheckRequest): Promise<SentCheck> {
+    return this.#json(await this.#call("POST", "/checks", { json: request }));
   }
 
-  /** `POST /launches/{launchId}/close`: Delta-QA compares the launch in the background. */
-  async closeLaunch(launchId: string): Promise<void> {
-    await this.#call("POST", `/launches/${encodeURIComponent(launchId)}/close`);
-  }
-
-  /** `GET /launches/{launchId}`: the result of the launch, as Delta-QA decides it. */
-  async readLaunch(launchId: string, signal?: AbortSignal): Promise<LaunchResult> {
-    return this.#json(await this.#call("GET", `/launches/${encodeURIComponent(launchId)}`, undefined, signal));
+  /**
+   * `GET /commits/{commit}`: the commit and its checks, with their results. Each segment of the commit
+   * is encoded, its slashes kept, as the contract accepts them.
+   */
+  async readCommit(commit: string, signal?: AbortSignal): Promise<CommitDetail> {
+    const path = commit.split("/").map(encodeURIComponent).join("/");
+    return this.#json(await this.#call("GET", `/commits/${path}`, undefined, signal));
   }
 
   async #call(method: string, path: string, body?: Body, signal?: AbortSignal, subject?: string): Promise<Call> {

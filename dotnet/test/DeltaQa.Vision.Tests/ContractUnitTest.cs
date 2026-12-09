@@ -37,19 +37,16 @@ public sealed class ContractUnitTest
     }
 
     [Theory]
-    [InlineData("post", "/launches")]
-    [InlineData("get", "/launches/{launchId}")]
-    [InlineData("post", "/launches/{launchId}/checks")]
-    [InlineData("post", "/launches/{launchId}/close")]
+    [InlineData("post", "/checks")]
     [InlineData("post", "/resources/missing")]
     [InlineData("put", "/resources/{sha256}")]
     public void TheRoutesAreTheContracts(string method, string route) =>
         Assert.True(At(Yaml(), "paths", route).Children.ContainsKey(new YamlScalarNode(method)), $"{method} {route}");
 
     [Theory]
-    [InlineData("OpenLaunchRequest", "appName testKey testName commit tag branch baseBranch environment browser")]
+    [InlineData("SendCheckRequest", "appName testKey testName environment browser commit tag branch baseBranch name url title html engineStyles resources zones")]
+    [InlineData("SentCheck", "checkId comparedTo isNew comparisonUrl")]
     [InlineData("Environment", "browser width height language timezone colorScheme")]
-    [InlineData("CheckRequest", "name url title html engineStyles resources zones")]
     [InlineData("CitedResource", "url method requestBodyHash status contentType sha256")]
     [InlineData("DeclareResourcesRequest", "sha256")]
     public void TheFieldsAreTheSchemas(string schema, string fields)
@@ -103,7 +100,7 @@ public sealed class ContractUnitTest
         Assert.Contains("DELTAQA_API_KEY", missing.Message);
         var gate = VisionGate.FromEnvironment(new Dictionary<string, string> { ["DELTAQA_API_KEY"] = "dqa_secret", ["DELTAQA_SERVER_URL"] = "http://127.0.0.1:9" });
         Assert.DoesNotContain("dqa_secret", gate.ToString());
-        DeltaQaApiException refusal = gate.Refusal("POST", "/api/vision/v1/launches", 401, """{"code":"UNAUTHORIZED","message":"bad key dqa_secret"}""", null);
+        DeltaQaApiException refusal = gate.Refusal("POST", "/api/vision/v1/checks", 401, """{"code":"UNAUTHORIZED","message":"bad key dqa_secret"}""", null);
         Assert.Equal("UNAUTHORIZED", refusal.Code);
         Assert.DoesNotContain("dqa_secret", refusal.Message);
         Assert.Contains("[API key]", refusal.Message);

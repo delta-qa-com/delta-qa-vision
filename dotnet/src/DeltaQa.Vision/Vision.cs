@@ -2,20 +2,27 @@ using OpenQA.Selenium;
 
 namespace DeltaQa.Vision;
 
-/// <summary>Delta-QA Vision for .NET: a Selenium test (Chrome, Chromium, Edge) sends its pages to Delta-QA and reads the verdict.</summary>
+/// <summary>Delta-QA Vision for .NET: a Selenium test (Chrome, Chromium, Edge) sends its pages to Delta-QA, each as a check.</summary>
 public static class Vision
 {
     /// <summary>Opens a Vision test on the page of a Selenium test, reading the key and the server from the environment.</summary>
     public static VisionTest Open(IWebDriver driver, VisionSettings settings) => Open(driver, settings, VisionRun.ProcessEnvironment());
 
-    /// <summary>Opens a Vision test on the page of a Selenium test: one launch per size, the page at its own size when none is declared.</summary>
-    public static VisionTest Open(IWebDriver driver, VisionSettings settings, IReadOnlyDictionary<string, string> env) =>
-        new(VisionTest.Wait(() => VisionRun.OpenAsync(new SeleniumPageDriver(driver), settings, env)));
+    /// <summary>
+    /// Opens a Vision test on the page of a Selenium test: its settings are kept, nothing is sent to Delta-QA. One check per
+    /// size at each check, the page at its own size when none is declared.
+    /// </summary>
+    public static VisionTest Open(IWebDriver driver, VisionSettings settings, IReadOnlyDictionary<string, string> env)
+    {
+        ArgumentNullException.ThrowIfNull(driver);
+        ArgumentNullException.ThrowIfNull(settings);
+        return new(VisionTest.Wait(() => VisionRun.OpenAsync(new SeleniumPageDriver(driver), settings, env)));
+    }
 }
 
 /// <summary>
-/// An open Vision test: its checks, then its close, which waits for the verdict and throws when a launch is not passed.
-/// Never disposable: a close in a using block would wait for the verdict and could throw over the test's own failure.
+/// A Vision test: its checks, each sent alone and compared by Delta-QA in the background. Nothing to close: the last step
+/// of the CI reads the result of the commit.
 /// </summary>
 public sealed class VisionTest
 {
@@ -26,12 +33,8 @@ public sealed class VisionTest
         _run = run;
     }
 
-    public bool IsClosed => _run.IsClosed;
-
+    /// <summary>Sends the page as the test sees it now, under its name; a zone is a CSS selector, a <see cref="By"/> or an <see cref="IWebElement"/>.</summary>
     public VisionCheck Check(string name, CheckSettings? settings = null) => Wait(() => _run.CheckAsync(name, settings));
-
-    /// <summary>Closes the launches and waits for their verdict; a second call gives the same results, or throws the same failure.</summary>
-    public VisionResults Close() => Wait(_run.CloseAsync);
 
     /// <summary>
     /// Waits for a step of the relay, as a Selenium test calls it: the step runs on the thread pool, out of any

@@ -1,15 +1,15 @@
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { runCli } from "../../src/cli/wait.js";
 import { startSite, type LocalSite } from "../page-server.js";
 import { APP_URL, startDeltaQa, type LocalDeltaQa } from "./local-delta-qa.js";
 
 /**
- * The Vision API in Playwright Test itself: `close` fails the Playwright test on UNRESOLVED,
- * the report giving the link of the commit the test read in the variables of GitLab CI, as the README
- * writes it; PASSED lets it pass; the fixture
- * closes a Vision test left open after the test, in the time of the teardown. Playwright Test runs
- * `playwright/*.pw.ts` in a child process, against a local Delta-QA and a local site.
+ * The Vision API in Playwright Test itself: each check is sent alone under the commit the test read in
+ * the variables of GitLab CI, as the README writes it, and the Playwright test never waits for a verdict;
+ * then the last step of the CI (`wait --commit`) reads the commit and fails on UNRESOLVED. Playwright
+ * Test runs `playwright/*.pw.ts` in a child process, against a local Delta-QA and a local site.
  */
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const KEY = "dqa_run-n3r-key"; // gitleaks:allow — a fake key the test proves never shown
@@ -27,11 +27,11 @@ let deltaQa: LocalDeltaQa;
 beforeAll(async () => {
   site = await startSite();
   site.pages.set("/cart", '<!doctype html><html><head><title>Cart</title></head><body><h1>Cart</h1></body></html>');
-  deltaQa = await startDeltaQa((request, launch) => {
-    if (request.testKey === "fixture-slow-verdict") {
-      return { result: launch.reads < 2 ? "RUNNING" : "UNRESOLVED", isNew: false };
+  deltaQa = await startDeltaQa((request, reads) => {
+    if (reads < 2) {
+      return { result: "RUNNING", isNew: false };
     }
-    return { result: ["cart-unresolved", "fixture-unresolved"].includes(request.testKey) ? "UNRESOLVED" : "PASSED", isNew: false };
+    return { result: request.testKey === "cart-unresolved" ? "UNRESOLVED" : "PASSED", isNew: false };
   });
 });
 
@@ -84,44 +84,41 @@ describe("the Vision API in Playwright Test", () => {
     );
   }, 120_000);
 
-  const launchOf = (testKey: string) => deltaQa.launches.find((launch) => launch.request.testKey === testKey);
+  const checkOf = (testKey: string) => deltaQa.checks.find((check) => check.request.testKey === testKey)?.request;
 
-  it("fails the Playwright test on UNRESOLVED with the link of the commit the test read in its CI, passes on PASSED", () => {
-    expect(run.code, run.stderr).toBe(1);
+  it("passes each Playwright test: a check is sent alone, under the commit and the branch the test read in its CI", () => {
+    expect(run.code, run.stderr).toBe(0);
     expect(status["a cart Delta-QA passes"]?.status).toBe("passed");
-    expect(status["a cart with a difference to judge"]?.status).toBe("failed");
-    expect(status["a cart with a difference to judge"]?.error?.message).toContain(
-      `VisionTestFailedError: Delta-QA: the Vision test "Cart to judge" did not pass — 1280×720: UNRESOLVED. Judge it in Delta-QA: ${APP_URL}/ci/commit/${COMMIT}`,
-    );
+    expect(status["a cart with a difference to judge"]?.status).toBe("passed");
+    expect(status["a Vision test opened by the fixture"]?.status).toBe("passed");
     for (const key of ["cart-passes", "cart-unresolved"]) {
-      const request = launchOf(key)?.request;
-      expect(request).toMatchObject({ commit: COMMIT, branch: "main" });
+      const request = checkOf(key);
+      expect(request).toMatchObject({ appName: "Shop", testKey: key, name: "Cart", commit: COMMIT, branch: "main" });
       expect(request).not.toHaveProperty("tag");
       expect(request).not.toHaveProperty("baseBranch");
     }
+    expect(checkOf("fixture-cart")).toMatchObject({ name: "Cart", commit: COMMIT });
+    expect(deltaQa.gate.received.map((request) => `${request.method} ${request.path}`)).not.toContain(expect.stringMatching(/close|launches/));
     expect(run.stdout).not.toContain(KEY);
     expect(run.stderr).not.toContain(KEY);
   });
 
-  it("the fixture closes a Vision test left open after the test and fails it on UNRESOLVED with the link of the commit; PASSED lets it pass", () => {
-    expect(status["a forgotten close Delta-QA passes"]?.status).toBe("passed");
-    expect(launchOf("fixture-passes")?.closed).toBe(true);
-    expect(status["a forgotten close with a difference to judge"]?.status).toBe("failed");
-    expect(status["a forgotten close with a difference to judge"]?.error?.message).toContain(
-      `VisionTestFailedError: Delta-QA: the Vision test "Forgotten to judge" did not pass — 1280×720: UNRESOLVED. Judge it in Delta-QA: ${APP_URL}/ci/commit/f1x`,
-    );
-  });
+  it("the last step of the CI waits while the commit is RUNNING, then fails on UNRESOLVED, a line per check with its link", async () => {
+    const out: string[] = [];
+    const err: string[] = [];
 
-  it("the fixture does not close again a Vision test the developer closed", () => {
-    expect(status["a Vision test closed by the developer is not closed again"]?.status).toBe("passed");
-    const closes = deltaQa.gate.received.filter((request) => request.path.endsWith(`/launches/${launchOf("fixture-closed")?.launchId}/close`));
-    expect(closes).toHaveLength(1);
-  });
+    const code = await runCli(["wait", "--commit", COMMIT], { env: { DELTAQA_API_KEY: KEY, DELTAQA_SERVER_URL: deltaQa.gate.url }, out: (line) => out.push(line), err: (line) => err.push(line) }, { pollIntervalMs: 1 });
 
-  it("the fixture waits for the verdict in the time of the teardown, not that of the test's body", () => {
-    const slow = status["a forgotten close waited for in the time of the teardown"];
-    expect(slow?.status).toBe("failed");
-    expect(slow?.error?.message).toContain('the Vision test "Slow verdict" did not pass — 1280×720: UNRESOLVED');
-    expect(launchOf("fixture-slow-verdict")?.reads).toBe(2);
+    expect(err).toEqual([]);
+    expect(code).toBe(1);
+    expect(deltaQa.reads.get(COMMIT)).toBe(2);
+    // Playwright Test runs fixture.pw.ts, then vision.pw.ts: the checks come in that order.
+    const [fixture, passes, unresolved] = ["fixture-cart", "cart-passes", "cart-unresolved"].map((key) => deltaQa.checks.find((check) => check.request.testKey === key)?.checkId);
+    expect(out).toEqual([
+      `PASSED     Fixture cart › Cart  1280×720  ${APP_URL}/comparisons/${fixture}`,
+      `PASSED     Cart that passes › Cart  1280×720  ${APP_URL}/comparisons/${passes}`,
+      `UNRESOLVED Cart to judge › Cart  1280×720  ${APP_URL}/comparisons/${unresolved}`,
+      `Commit ${COMMIT}: UNRESOLVED`,
+    ]);
   });
 });

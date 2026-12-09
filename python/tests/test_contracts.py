@@ -34,15 +34,15 @@ def test_the_sha256_is_the_servers():
 
 def test_the_routes_are_the_contracts():
     paths = contract()["paths"]
-    for method, route in (("post", "/launches"), ("get", "/launches/{launchId}"), ("post", "/launches/{launchId}/checks"),
-                          ("post", "/launches/{launchId}/close"), ("post", "/resources/missing"), ("put", "/resources/{sha256}")):
+    for method, route in (("post", "/checks"), ("post", "/resources/missing"), ("put", "/resources/{sha256}")):
         assert method in paths[route], f"{method} {route}"
 
 
 @pytest.mark.parametrize("schema, sent", [
-    ("OpenLaunchRequest", {"appName", "testKey", "testName", "commit", "tag", "branch", "baseBranch", "environment", "browser"}),
+    ("SendCheckRequest", {"appName", "testKey", "testName", "environment", "browser", "commit", "tag", "branch", "baseBranch",
+                          "name", "url", "title", "html", "engineStyles", "resources", "zones"}),
     ("Environment", {"browser", "width", "height", "language", "timezone", "colorScheme"}),
-    ("CheckRequest", {"name", "url", "title", "html", "engineStyles", "resources", "zones"}),
+    ("SentCheck", {"checkId", "comparedTo", "isNew", "comparisonUrl"}),
     ("CitedResource", {"url", "method", "requestBodyHash", "status", "contentType", "sha256"}),
     ("DeclareResourcesRequest", {"sha256"}),
 ])
@@ -79,7 +79,7 @@ def test_the_gate_names_a_missing_key_and_never_shows_one():
         VisionGate.from_environment({})
     gate = VisionGate.from_environment({"DELTAQA_API_KEY": "dqa_secret", "DELTAQA_SERVER_URL": "http://127.0.0.1:9"})
     assert "dqa_secret" not in repr(gate)
-    refusal = gate._refusal("POST", "/api/vision/v1/launches", 401, '{"code":"UNAUTHORIZED","message":"bad key dqa_secret"}', None)
+    refusal = gate._refusal("POST", "/api/vision/v1/checks", 401, '{"code":"UNAUTHORIZED","message":"bad key dqa_secret"}', None)
     assert isinstance(refusal, DeltaQaApiError) and refusal.code == "UNAUTHORIZED"
     assert "dqa_secret" not in str(refusal) and "[API key]" in str(refusal)
 
@@ -394,3 +394,75 @@ def test_the_settings_are_given_by_their_names():
     import delta_qa_vision
     with pytest.raises(TypeError):
         delta_qa_vision.VisionSettings("t", "T", "c", "main")
+
+
+# --- A check is sent alone ---------------------------------------------------------------------------------------
+
+class SendingGate:
+    """A gate that lacks no resource and receives each check as new."""
+
+    def __init__(self):
+        self.checks = []
+
+    def declare_resources(self, sha256):
+        return []
+
+    def send_check(self, request):
+        self.checks.append(request)
+        return {"checkId": f"c{len(self.checks)}", "isNew": True, "comparisonUrl": f"https://app.example/comparisons/c{len(self.checks)}"}
+
+
+def taken(driver, ignore, check, size):
+    return _relay.TakenPage(_relay.PageSnapshot("https://shop.example/", "Shop", "<html></html>", "", []), [], [], None)
+
+
+ENVIRONMENT = {"browser": "CHROMIUM", "width": 1280, "height": 720, "language": "en", "timezone": "UTC", "colorScheme": "LIGHT"}
+
+
+def test_a_check_carries_its_test_its_environment_and_its_commit(monkeypatch):
+    monkeypatch.setattr(_relay, "take_page", taken)
+    gate = SendingGate()
+    test = {"appName": "Shop", "testKey": "cart", "testName": "Cart", "commit": "c0ffee", "tag": "v1", "branch": "feature", "baseBranch": "main"}
+    checks = _relay.Checks(gate, test, [(_relay.Size(1280, 720), ENVIRONMENT)], resizes=False)
+    sent = checks.check(None, "Cart", [], [])
+    assert gate.checks == [dict(test, environment=ENVIRONMENT, name="Cart", url="https://shop.example/", title="Shop", html="<html></html>",
+                                engineStyles="", resources=[])]
+    assert set(gate.checks[0]) <= set(contract()["components"]["schemas"]["SendCheckRequest"]["properties"])
+    assert [(one.check_id, one.is_new, one.compared_to, one.comparison_url) for one in sent] == [("c1", True, None, "https://app.example/comparisons/c1")]
+
+
+@pytest.mark.parametrize("name", [None, ""])
+def test_a_check_without_a_name_is_refused_before_the_page_is_taken(name):
+    import delta_qa_vision
+
+    class Refusing:
+        def check(self, *args):
+            raise AssertionError("the page is not taken")
+
+    with pytest.raises(ValueError, match="A check of the Vision API needs its name"):
+        delta_qa_vision.VisionTest(object(), Refusing()).check(name)
+
+
+def test_a_name_sent_again_in_the_test_is_sent_a_second_time_without_an_error(monkeypatch):
+    import delta_qa_vision
+
+    monkeypatch.setattr(_relay, "take_page", taken)
+    gate = SendingGate()
+    test = {"testKey": "cart", "testName": "Cart", "commit": "c0ffee", "branch": "main"}
+    vision = delta_qa_vision.VisionTest(object(), _relay.Checks(gate, test, [(_relay.Size(1280, 720), ENVIRONMENT)], resizes=False))
+    vision.check("Cart")
+    again = vision.check("Cart")
+    assert again.name == "Cart"
+    assert [check["name"] for check in gate.checks] == ["Cart", "Cart"]
+
+
+def test_the_end_of_a_with_block_sends_nothing():
+    import delta_qa_vision
+
+    class Silent:
+        def check(self, *args):
+            raise AssertionError("nothing is sent")
+
+    with delta_qa_vision.VisionTest(object(), Silent()) as vision:
+        pass
+    assert not hasattr(vision, "close")

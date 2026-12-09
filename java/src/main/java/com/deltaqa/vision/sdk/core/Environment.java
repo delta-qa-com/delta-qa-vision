@@ -10,7 +10,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The environment of a launch, read in the browser of the test: the size the page lays out
+ * The environment of the checks of a test, read in the browser of the test: the size the page lays out
  * at, the language, the time zone and the theme the page is told — at a device pixel ratio of 1, the only one Delta-QA compares pages at.
  */
 public final class Environment {
@@ -34,7 +34,7 @@ public final class Environment {
         String language = (String) read.get("language");
         String timezone = (String) read.get("timezone");
         if (width.intValue() <= 0 || height.intValue() <= 0 || language == null || language.isEmpty() || timezone == null || timezone.isEmpty()) {
-            throw new IllegalStateException("The browser of the test gives no environment to open a launch in: width " + width + ", height "
+            throw new IllegalStateException("The browser of the test gives no environment to send a check in: width " + width + ", height "
                     + height + ", language \"" + language + "\", time zone \"" + timezone + "\"");
         }
         Map<String, Object> environment = new LinkedHashMap<>();

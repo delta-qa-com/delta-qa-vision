@@ -14,7 +14,7 @@
     <!-- The public repository of the SDKs: the one address that names it in this package. -->
     <RepositoryUrl>https://github.com/delta-qa-com/delta-qa-vision</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
-    <Description>Delta-QA Vision SDK, the part every adapter shares: the settings, the results, the errors, and the steps that send a page to Delta-QA. Add DeltaQa.Vision (Selenium) or DeltaQa.Vision.Playwright to a test, never this package alone.</Description>
+    <Description>Delta-QA Vision SDK, the part every adapter shares: the settings, the checks sent, the errors, and the steps that send a page to Delta-QA. Add DeltaQa.Vision (Selenium) or DeltaQa.Vision.Playwright to a test, never this package alone.</Description>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <RootNamespace>DeltaQa.Vision</RootNamespace>

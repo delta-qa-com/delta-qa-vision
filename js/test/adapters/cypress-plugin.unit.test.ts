@@ -26,11 +26,12 @@ vi.mock("../../src/adapters/cypress/driver.js", () => ({
 }));
 
 vi.mock("../../src/vision/vision-test.js", () => ({
+  heldDriver: (driver: unknown) => (work: (held: unknown) => Promise<unknown>) => work(driver),
   openOn: async () => {
     if (run.openFails !== undefined) {
       throw run.openFails;
     }
-    return { close: async () => ({}), check: async () => ({}) };
+    return { check: async () => ({}) };
   },
 }));
 
@@ -91,7 +92,7 @@ describe("the connection of the Cypress plugin to the browser", () => {
   it("is let go when the open that made it fails, the open's failure thrown", async () => {
     const plugin = registered();
     await plugin.launch(9222);
-    run.openFails = new Error("Delta-QA refused the launch");
+    run.openFails = new Error("The page has no viewport to resize");
 
     await expect(plugin.open()).rejects.toBe(run.openFails);
 
@@ -103,7 +104,7 @@ describe("the connection of the Cypress plugin to the browser", () => {
     const plugin = registered();
     await plugin.launch(9222);
     await plugin.open();
-    run.openFails = new Error("Delta-QA refused the launch");
+    run.openFails = new Error("The page has no viewport to resize");
 
     await expect(plugin.open()).rejects.toBe(run.openFails);
 

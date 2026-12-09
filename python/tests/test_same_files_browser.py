@@ -21,7 +21,8 @@ SCRIPT = JS_SDK / "test/conformance/take-with-playwright.mjs"
 CHROME = pathlib.Path("/Applications/Google Chrome.app")
 PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
 
-pytestmark = pytest.mark.skipif(not (CHROME.exists() and (JS_SDK / "dist/esm/core/launch.js").exists()),
+# The build as a whole, never one of its files: a file renamed by the JavaScript SDK fails the script loudly, it never skips the test.
+pytestmark = pytest.mark.skipif(not (CHROME.exists() and (JS_SDK / "dist/esm").is_dir()),
                                 reason="needs Google Chrome and the build of the JavaScript SDK (npm run build)")
 
 
@@ -49,10 +50,11 @@ def serve(routes):
 
 
 class LocalDeltaQa:
-    """A local Delta-QA: it opens launch l1, lacks every resource, takes the check, and decides NEW."""
+    """A local Delta-QA: it lacks every resource and receives each check as new."""
 
     def __init__(self):
         self.received = []
+        self.sent = 0
         gate = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -62,18 +64,16 @@ class LocalDeltaQa:
                 path = self.path
                 gate.received.append((self.command, path, body))
                 status, answer = 200, b""
-                if self.command == "POST" and path.endswith("/launches"):
-                    status, answer = 201, b'{"launchId":"l1","isNew":true}'
-                elif path.endswith("/resources/missing"):
+                if path.endswith("/resources/missing"):
                     answer = json.dumps({"sha256": json.loads(body)["sha256"]}).encode()
                 elif self.command == "PUT":
                     status = 201
-                elif path.endswith("/checks"):
-                    status, answer = 201, b'{"step":1}'
-                elif path.endswith("/close"):
-                    pass
+                elif self.command == "POST" and path.endswith("/checks"):
+                    gate.sent += 1
+                    status, answer = 201, json.dumps({"checkId": f"c{gate.sent}", "isNew": True,
+                                                      "comparisonUrl": f"https://app.delta-qa.example/comparisons/c{gate.sent}"}).encode()
                 else:
-                    answer = b'{"launchId":"l1","result":"NEW","isNew":true,"comparisonUrl":"https://app.delta-qa.example/comparisons/l1"}'
+                    status, answer = 404, b'{"code":"NOT_FOUND","message":"no such route","params":{},"ticket":"t"}'
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(answer)))
@@ -158,13 +158,14 @@ def test_a_check_on_selenium_sends_what_the_javascript_sdk_sends_on_playwright(s
     driver.execute_script("document.getElementById('name').value = 'Ada'")
     env = {"DELTAQA_API_KEY": "dqa_test", "DELTAQA_SERVER_URL": f"http://127.0.0.1:{gate.server.server_port}"}
 
-    with delta_qa_vision.open(driver, VisionSettings(id="shop", name="Shop", commit="c0ffee", branch="main"), env) as vision:
-        vision.check("Shop", CheckSettings(ignore=["#now"]))
-    results = vision.close()
+    vision = delta_qa_vision.open(driver, VisionSettings(id="shop", name="Shop", commit="c0ffee", branch="main"), env)
+    assert gate.received == [], "opening a test sends nothing"
+    sent = vision.check("Shop", CheckSettings(ignore=["#now"]))
 
-    assert [launch.result for launch in results.launches] == ["NEW"]
-    opened = gate.only("POST", "/api/vision/v1/launches")["environment"]
-    check = gate.only("POST", "/api/vision/v1/launches/l1/checks")
+    assert [(one.check_id, one.is_new, one.comparison_url) for one in sent.sizes] == [("c1", True, "https://app.delta-qa.example/comparisons/c1")]
+    check = gate.only("POST", "/api/vision/v1/checks")
+    assert (check["testKey"], check["testName"], check["commit"], check["branch"], check["name"]) == ("shop", "Shop", "c0ffee", "main", "Shop")
+    opened = check["environment"]
     reference = taken_by_javascript(site, opened["width"], opened["height"])
     assert check["html"] == reference["html"]
     assert identified(check["resources"]) == identified(reference["resources"])
@@ -246,16 +247,15 @@ def test_a_check_on_playwright_sends_what_the_javascript_sdk_sends_on_playwright
     try:
         with delta_qa_vision.open(page, VisionSettings(id="shop", name="Shop", commit="c0ffee", branch="main"), gate.env()) as vision:
             vision.check("Shop", CheckSettings(ignore=["#now"]))
-        results = vision.close()
     finally:
         gate.server.shutdown()
 
-    assert [launch.result for launch in results.launches] == ["NEW"]
-    launch = gate.only("POST", "/api/vision/v1/launches")
-    assert launch["branch"] == "main"
-    opened = launch["environment"]
+    assert [(m, p) for m, p, _ in gate.received if m != "PUT"] == [("POST", "/api/vision/v1/resources/missing"), ("POST", "/api/vision/v1/checks")], \
+        "a check is sent alone; the end of the with block sends nothing"
+    check = gate.only("POST", "/api/vision/v1/checks")
+    assert check["branch"] == "main"
+    opened = check["environment"]
     assert (opened["width"], opened["height"], opened["browser"]) == (1280, 720, "CHROMIUM")
-    check = gate.only("POST", "/api/vision/v1/launches/l1/checks")
     reference = taken_by_javascript(site, 1280, 720)
     assert check["html"] == reference["html"]
     assert identified(check["resources"]) == identified(reference["resources"])
@@ -279,7 +279,7 @@ def test_a_zone_is_a_selector_a_locator_or_an_element_handle(site, page):
     finally:
         handle.dispose()
         gate.server.shutdown()
-    zones = [check["zones"] for check in gate.all("POST", "/api/vision/v1/launches/l1/checks")]
+    zones = [check["zones"] for check in gate.all("POST", "/api/vision/v1/checks")]
     assert len(zones) == 3 and zones[0] == zones[1] == zones[2]
     absent = LocalDeltaQa()
     try:
@@ -299,6 +299,8 @@ def test_the_page_is_taken_at_each_size_then_given_back_its_own_without_the_list
             vision.check("Shop")
     finally:
         gate.server.shutdown()
+    sent = gate.all("POST", "/api/vision/v1/checks")
+    assert [(one["name"], one["environment"]["width"], one["environment"]["height"]) for one in sent] == [("Shop", 800, 600), ("Shop", 1280, 720)]
     assert page.viewport_size == {"width": 1280, "height": 720}
     assert page.evaluate("() => window.__deltaQaResized === undefined")
     sessions, tags = held

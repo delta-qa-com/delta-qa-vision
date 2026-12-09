@@ -4,5 +4,4 @@ it("checks the shop", () => {
   cy.get("#name").type("Ada");
   cy.visionOpen({ id: "shop", name: "Shop", commit: "c0ffee", tag: null, branch: "main", baseBranch: null });
   cy.visionCheck("Shop", { ignore: ["#now"] });
-  cy.visionClose();
 });

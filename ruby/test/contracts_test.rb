@@ -27,23 +27,27 @@ class ContractsTest < Minitest::Test
 
   def test_the_routes_are_the_contracts
     paths = contract["paths"]
-    [%w[post /launches], %w[get /launches/{launchId}], %w[post /launches/{launchId}/checks], %w[post /launches/{launchId}/close],
-     %w[post /resources/missing], %w[put /resources/{sha256}]].each do |method, route|
+    [%w[post /checks], %w[post /resources/missing], %w[put /resources/{sha256}]].each do |method, route|
       assert paths.fetch(route).key?(method), "#{method} #{route}"
     end
   end
 
   def test_the_fields_are_the_schemas
     schemas = contract["components"]["schemas"]
-    { "OpenLaunchRequest" => %w[appName testKey testName commit tag branch baseBranch browser environment],
+    { "SendCheckRequest" => %w[appName testKey testName environment browser commit tag branch baseBranch name url title html engineStyles resources zones],
       "Environment" => %w[browser width height language timezone colorScheme],
-      "CheckRequest" => %w[name url title html engineStyles resources zones],
       "CitedResource" => %w[url method requestBodyHash status contentType sha256],
       "DeclareResourcesRequest" => %w[sha256] }.each do |schema, sent|
       read = schemas.fetch(schema)
       assert_equal sent.sort, read["properties"].keys.sort, schema
       assert_empty (read["required"] || []) - sent, schema
     end
+  end
+
+  def test_the_answer_to_a_check_is_the_contracts
+    sent = contract["components"]["schemas"].fetch("SentCheck")
+    assert_equal %w[checkId comparedTo isNew comparisonUrl].sort, sent["properties"].keys.sort
+    assert_equal %w[checkId comparisonUrl isNew], sent["required"].sort
   end
 
   def test_the_gem_carries_the_capture_script
@@ -73,7 +77,7 @@ class ContractsTest < Minitest::Test
     assert_includes error.message, "DELTAQA_API_KEY"
     gate = DeltaQa::Vision::Gate.from_environment({ "DELTAQA_API_KEY" => "dqa_secret", "DELTAQA_SERVER_URL" => "http://127.0.0.1:9" })
     refute_includes gate.inspect, "dqa_secret"
-    refusal = gate.refusal("POST", "/api/vision/v1/launches", 401, '{"code":"UNAUTHORIZED","message":"bad key dqa_secret"}', nil)
+    refusal = gate.refusal("POST", "/api/vision/v1/checks", 401, '{"code":"UNAUTHORIZED","message":"bad key dqa_secret"}', nil)
     assert_equal "UNAUTHORIZED", refusal.code
     refute_includes refusal.message, "dqa_secret"
     assert_includes refusal.message, "[API key]"
@@ -96,7 +100,29 @@ class ContractsTest < Minitest::Test
     assert_includes error.message, "Cuprite"
   end
 
-  def test_a_launch_without_a_branch_is_refused_before_anything_is_sent
+  def test_a_check_without_a_name_is_refused_before_anything_is_taken
+    test = DeltaQa::Vision::Test.new(nil, nil)
+    [nil, "", :cart].each do |name|
+      error = assert_raises(ArgumentError) { test.check(name) }
+      assert_includes error.message, "A check of the Vision API needs its name, a text that is not empty, got #{name.inspect}"
+    end
+  end
+
+  def test_a_name_sent_again_in_the_test_is_sent_a_second_time_without_an_error
+    sent = []
+    checks = Object.new
+    checks.define_singleton_method(:check) do |_driver, name, _ignore, _region|
+      sent << name
+      []
+    end
+    test = DeltaQa::Vision::Test.new(nil, checks)
+    test.check("Cart")
+    again = test.check("Cart")
+    assert_equal "Cart", again.name
+    assert_equal %w[Cart Cart], sent
+  end
+
+  def test_a_test_without_a_branch_is_refused_before_anything_is_sent
     [nil, ""].each do |branch|
       error = assert_raises(ArgumentError) { DeltaQa::Vision.open(Object.new, id: "a", name: "A", commit: "c0ffee", branch: branch, env: ENV_OF_A_TEST) }
       assert_includes error.message, "The setting branch of a Vision test is required, a text that is not empty"

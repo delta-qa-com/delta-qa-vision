@@ -84,9 +84,8 @@ describe("the zones of a check", () => {
     const vision = await open(page, { id: "shop", name: "Shop", commit: "c1", tag: null, branch: "main", baseBranch: null });
 
     await vision.check("Basket", { ignore: [page.locator("#advert"), page.locator("time")], region: page.locator("#basket") });
-    await vision.close();
 
-    const check = local().launches[0]?.checks[0];
+    const check = local().checks[0]?.request;
     expect(check?.zones?.ignore?.map((zone) => workingSelector(zone.selectorSet))).toEqual(["#advert", expect.stringContaining("time")]);
     expect(check?.zones?.check?.map((zone) => workingSelector(zone.selectorSet))).toEqual(["#basket"]);
     const advert = check?.zones?.ignore?.[0]?.selectorSet;
@@ -102,9 +101,8 @@ describe("the zones of a check", () => {
 
     await vision.check("Lines", { ignore: [page.locator(".line")] });
     await vision.check("Whole");
-    await vision.close();
 
-    const [lines, whole] = local().launches[0]?.checks ?? [];
+    const [lines, whole] = local().checks.map((one) => one.request);
     expect(lines?.zones?.ignore?.map((zone) => zone.selectorSet.properties.visibleText)).toEqual(["Tea", "Cake"]);
     expect(lines?.zones).not.toHaveProperty("check");
     expect(whole).not.toHaveProperty("zones");
@@ -134,9 +132,9 @@ describe("the zones of a check", () => {
     const failure = vision.check("Burger", { ignore: [page.locator("#burger")] });
 
     await expect(failure).rejects.toThrow("The zone to ignore locator('#burger') designates no element of the page at 1024×700");
-    const widths = local().launches.map((launch) => launch.checks[0]?.zones?.ignore?.[0]?.selectorSet.properties.bounds.width);
+    const widths = local().checks.map((one) => one.request.zones?.ignore?.[0]?.selectorSet.properties.bounds.width);
     expect(widths).toEqual([1024, 375]);
-    expect(local().launches.map((launch) => launch.checks.length)).toEqual([1, 1]);
+    expect(local().checks.map((one) => one.request.name)).toEqual(["Advert", "Advert"]);
     expect(page.viewportSize()).toEqual({ width: 1280, height: 720 });
   });
 

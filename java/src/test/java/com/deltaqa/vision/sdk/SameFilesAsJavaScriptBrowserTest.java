@@ -58,7 +58,7 @@ class SameFilesAsJavaScriptBrowserTest {
     }
 
     static boolean chromeAndTheJavaScriptSdk() {
-        return Files.exists(Path.of("/Applications/Google Chrome.app")) && Files.exists(Path.of("../js/dist/esm/core/launch.js"));
+        return Files.exists(Path.of("/Applications/Google Chrome.app")) && Files.exists(Path.of("../js/dist/esm/adapters/playwright/driver.js"));
     }
 
     @BeforeAll
@@ -106,13 +106,10 @@ class SameFilesAsJavaScriptBrowserTest {
         ((org.openqa.selenium.JavascriptExecutor) driver).executeScript("document.getElementById('name').value = 'Ada'");
         Map<String, String> env = Map.of("DELTAQA_API_KEY", "dqa_test", "DELTAQA_SERVER_URL", "http://127.0.0.1:" + gate.getAddress().getPort());
 
-        VisionResults results;
-        try (VisionTest vision = Vision.open(driver, VisionSettings.of("shop", "Shop", "c0ffee", null, "main", null), env)) {
-            vision.check("Shop", CheckSettings.ignore("#now"));
-            results = vision.results();
-        }
+        VisionCheck sent = Vision.open(driver, VisionSettings.of("shop", "Shop", "c0ffee", null, "main", null), env)
+                .check("Shop", CheckSettings.ignore("#now"));
 
-        assertSentWhatTheJavaScriptSdkSends(url, results);
+        assertSentWhatTheJavaScriptSdkSends(url, sent);
     }
 
     @Test
@@ -127,26 +124,52 @@ class SameFilesAsJavaScriptBrowserTest {
             page.navigate(url);
             page.evaluate("() => { document.getElementById('name').value = 'Ada'; }");
 
-            VisionResults results;
-            try (VisionTest vision = PlaywrightVision.open(page, VisionSettings.of("shop", "Shop", "c0ffee", null, "main", null), env)) {
-                vision.check("Shop", CheckSettings.ignore(page.locator("#now")));
-                results = vision.results();
-            }
+            VisionCheck sent = PlaywrightVision.open(page, VisionSettings.of("shop", "Shop", "c0ffee", null, "main", null), env)
+                    .check("Shop", CheckSettings.ignore(page.locator("#now")));
 
-            assertSentWhatTheJavaScriptSdkSends(url, results);
+            assertSentWhatTheJavaScriptSdkSends(url, sent);
         }
     }
 
-    private static void assertSentWhatTheJavaScriptSdkSends(String url, VisionResults results) throws IOException, InterruptedException {
-        assertThat(results.launches()).extracting(launch -> launch.result()).containsExactly("NEW");
-        JsonNode opened = JSON.readTree(only("POST", "/api/vision/v1/launches").body()).path("environment");
-        JsonNode check = JSON.readTree(only("POST", "/api/vision/v1/launches/l1/checks").body());
-        JsonNode reference = takenByJavaScript(url, opened.path("width").asInt(), opened.path("height").asInt());
+    private static void assertSentWhatTheJavaScriptSdkSends(String url, VisionCheck sent) throws IOException, InterruptedException {
+        assertThat(sent.sizes()).singleElement().satisfies(size -> {
+            assertThat(size.checkId()).isEqualTo("c1");
+            assertThat(size.isNew()).isTrue();
+            assertThat(size.comparisonUrl()).isEqualTo("https://app.delta-qa.example/comparisons/c1");
+        });
+        assertThat(RECEIVED).extracting(Received::path).noneMatch(path -> path.contains("/launches"));
+        JsonNode check = JSON.readTree(only("POST", "/api/vision/v1/checks").body());
+        assertThat(check.path("name").asString()).isEqualTo("Shop");
+        assertThat(check.path("testKey").asString()).isEqualTo("shop");
+        assertThat(check.path("testName").asString()).isEqualTo("Shop");
+        assertThat(check.path("commit").asString()).isEqualTo("c0ffee");
+        assertThat(check.path("branch").asString()).isEqualTo("main");
+        assertThat(check.has("tag")).isFalse();
+        assertThat(check.has("baseBranch")).isFalse();
+        JsonNode environment = check.path("environment");
+        assertThat(environment.path("browser").asString()).isEqualTo("CHROMIUM");
+        JsonNode reference = takenByJavaScript(url, environment.path("width").asInt(), environment.path("height").asInt());
         assertThat(check.path("html").asString()).isEqualTo(reference.path("html").asString());
         assertThat(sorted(check.path("resources"))).isEqualTo(sorted(reference.path("resources")));
         assertThat(check.path("zones")).isEqualTo(reference.path("zones"));
         assertThat(check.path("html").asString()).contains("Ada").contains("widget").doesNotContain("cd_frame_id_");
         assertThat(check.path("resources")).hasSize(7);
+    }
+
+    @Test
+    @DisplayName("a name sent again in the test is sent a second time, without an error: the last one replaces the former in Delta-QA")
+    void sendsANameSentAgain() {
+        RECEIVED.clear();
+        driver.get("http://127.0.0.1:" + shop.getAddress().getPort() + "/shop");
+        Map<String, String> env = Map.of("DELTAQA_API_KEY", "dqa_test", "DELTAQA_SERVER_URL", "http://127.0.0.1:" + gate.getAddress().getPort());
+        VisionTest vision = Vision.open(driver, VisionSettings.of("shop", "Shop", "c0ffee", null, "main", null), env);
+
+        vision.check("Shop");
+        VisionCheck again = vision.check("Shop");
+
+        assertThat(again.name()).isEqualTo("Shop");
+        assertThat(RECEIVED).filteredOn(received -> received.method().equals("POST") && received.path().equals("/api/vision/v1/checks"))
+                .extracting(received -> JSON.readTree(received.body()).path("name").asString()).containsExactly("Shop", "Shop");
     }
 
     @Test
@@ -187,7 +210,7 @@ class SameFilesAsJavaScriptBrowserTest {
         return matching.get(0);
     }
 
-    /** A local Delta-QA: it opens launch l1, lacks every resource, takes the check, and decides NEW. */
+    /** A local Delta-QA: it lacks every resource, and takes the check c1, new. */
     private static void answerAsDeltaQa(HttpExchange exchange) throws IOException {
         byte[] body = exchange.getRequestBody().readAllBytes();
         String method = exchange.getRequestMethod();
@@ -195,23 +218,19 @@ class SameFilesAsJavaScriptBrowserTest {
         RECEIVED.add(new Received(method, path, body));
         String answer;
         int status = 200;
-        if (path.endsWith("/launches") && method.equals("POST")) {
-            status = 201;
-            answer = "{\"launchId\":\"l1\",\"isNew\":true}";
-        } else if (path.endsWith("/resources/missing")) {
+        if (path.endsWith("/resources/missing")) {
             List<String> hashes = new ArrayList<>();
             JSON.readTree(body).path("sha256").forEach(hash -> hashes.add(hash.asString()));
             answer = JSON.writeValueAsString(Map.of("sha256", hashes));
         } else if (method.equals("PUT")) {
             status = 201;
             answer = "";
-        } else if (path.endsWith("/checks")) {
+        } else if (path.endsWith("/checks") && method.equals("POST")) {
             status = 201;
-            answer = "{\"step\":1}";
-        } else if (path.endsWith("/close")) {
-            answer = "";
+            answer = "{\"checkId\":\"c1\",\"isNew\":true,\"comparisonUrl\":\"https://app.delta-qa.example/comparisons/c1\"}";
         } else {
-            answer = "{\"launchId\":\"l1\",\"result\":\"NEW\",\"isNew\":true,\"comparisonUrl\":\"https://app.delta-qa.example/comparisons/l1\"}";
+            status = 404;
+            answer = "{\"code\":\"NOT_FOUND\",\"message\":\"No such route\",\"params\":{},\"ticket\":\"t1\"}";
         }
         byte[] bytes = answer.getBytes(StandardCharsets.UTF_8);
         exchange.getResponseHeaders().add("Content-Type", "application/json");

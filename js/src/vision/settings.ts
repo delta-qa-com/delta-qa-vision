@@ -7,7 +7,7 @@ import type { Size } from "../core/sizes.js";
 export interface VisionSettings {
   /**
    * What recognises the test, with `app`: a stable identifier, kept when the name changes.
-   * A new `id` is a new test, its first launch `NEW`.
+   * A new `id` is a new test, its first checks `NEW`.
    */
   readonly id: string;
   /** The name Delta-QA shows the test under — only shown, never what recognises it. */
@@ -17,7 +17,7 @@ export interface VisionSettings {
   /**
    * The git commit tested, its hash as the CI gives it (`process.env.GITHUB_SHA`): the same for every
    * test of the run — machines in parallel share it by giving the same text. Required, never `null`:
-   * every launch tests a commit.
+   * every check tests a commit; the last step of the CI waits for it (`npx @delta-qa/vision wait --commit <sha>`).
    */
   readonly commit: string;
   /**
@@ -26,8 +26,8 @@ export interface VisionSettings {
    */
   readonly tag: string | null;
   /**
-   * The branch the launches are filed under, as the CI gives it (`process.env.GITHUB_HEAD_REF` in a pull
-   * request, `process.env.GITHUB_REF_NAME` otherwise). Required, never `null`: every launch is under a
+   * The branch the checks are filed under, as the CI gives it (`process.env.GITHUB_HEAD_REF` in a pull
+   * request, `process.env.GITHUB_REF_NAME` otherwise). Required, never `null`: every check is under a
    * branch — the build of a tag or of a detached commit names the branch it is built for. The SDK reads
    * neither git nor the CI.
    */
@@ -39,8 +39,8 @@ export interface VisionSettings {
    */
   readonly baseBranch: string | null;
   /**
-   * The sizes the page is taken at, in CSS points: one launch per size, the page resized in the
-   * browser of the test at each check, its resources sent once. Absent, one launch at the page's size.
+   * The sizes the page is taken at, in CSS points: one check per size, the page resized in the
+   * browser of the test at each check, its resources sent once. Absent, one check at the page's size.
    */
   readonly sizes?: readonly Size[];
 }

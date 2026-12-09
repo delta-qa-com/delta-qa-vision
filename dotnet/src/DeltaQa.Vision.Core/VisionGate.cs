@@ -69,8 +69,6 @@ internal sealed partial class VisionGate
         return value.TrimEnd('/');
     }
 
-    internal async Task<JsonNode> OpenLaunchAsync(JsonObject request) => Json(await CallAsync(HttpMethod.Post, "/launches", JsonContent(request), null, TimeSpan.FromMinutes(5)));
-
     internal async Task<List<string>> DeclareResourcesAsync(IEnumerable<string> sha256)
     {
         var body = new JsonObject { ["sha256"] = new JsonArray(sha256.Select(hash => (JsonNode?)JsonValue.Create(hash)).ToArray()) };
@@ -85,14 +83,9 @@ internal sealed partial class VisionGate
         await CallAsync(HttpMethod.Put, $"/resources/{Uri.EscapeDataString(sha256)}", content, $"the resource {url}", TimeSpan.FromMinutes(5));
     }
 
-    internal async Task<JsonNode> AddCheckAsync(string launchId, JsonObject request) =>
-        Json(await CallAsync(HttpMethod.Post, $"/launches/{Uri.EscapeDataString(launchId)}/checks", JsonContent(request), null, TimeSpan.FromMinutes(5)));
-
-    internal async Task CloseLaunchAsync(string launchId) =>
-        await CallAsync(HttpMethod.Post, $"/launches/{Uri.EscapeDataString(launchId)}/close", null, null, TimeSpan.FromMinutes(5));
-
-    internal async Task<JsonNode> ReadLaunchAsync(string launchId, TimeSpan timeout) =>
-        Json(await CallAsync(HttpMethod.Get, $"/launches/{Uri.EscapeDataString(launchId)}", null, null, timeout));
+    /// <summary>Sends a check alone (SendCheckRequest): Delta-QA answers once it is received, its comparison running in the background.</summary>
+    internal async Task<JsonNode> SendCheckAsync(JsonObject request) =>
+        Json(await CallAsync(HttpMethod.Post, "/checks", JsonContent(request), null, TimeSpan.FromMinutes(5)));
 
     private static StringContent JsonContent(JsonNode body) => new(body.ToJsonString(), Encoding.UTF8, "application/json");
 

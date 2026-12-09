@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { playwrightDriver } from "../../src/adapters/playwright/driver.js";
 import { webdriverioDriver, type WebdriverioBrowser } from "../../src/adapters/webdriverio/driver.js";
 import { ZoneNotFoundError } from "../../src/core/errors.js";
-import { takePage, type TakenPage } from "../../src/core/launch.js";
+import { takePage, type TakenPage } from "../../src/core/check.js";
 import { startSite, type LocalSite } from "../page-server.js";
 
 /**

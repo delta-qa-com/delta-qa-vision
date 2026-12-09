@@ -10,10 +10,9 @@ import java.util.Map;
  * Playwright alone, without Selenium.
  *
  * <pre>{@code
- * try (VisionTest vision = PlaywrightVision.open(page, VisionSettings.of("cart", "Cart", System.getenv("GITHUB_SHA"), null, null, null))) {
- *     page.navigate("https://shop.example/cart");
- *     vision.check("Cart", CheckSettings.ignore("#now", page.getByTestId("advert")));
- * } // closed: fails the test when a difference awaits a judgment
+ * VisionTest vision = PlaywrightVision.open(page, VisionSettings.of("cart", "Cart", System.getenv("GITHUB_SHA"), null, "main", null));
+ * page.navigate("https://shop.example/cart");
+ * vision.check("Cart", CheckSettings.ignore("#now", page.getByTestId("advert")));
  * }</pre>
  */
 public final class PlaywrightVision {
@@ -22,11 +21,11 @@ public final class PlaywrightVision {
     }
 
     /**
-     * Opens a Vision test on the page of a Playwright test: one launch per size, in the environment read
-     * in the browser, at density 1, the only one. The key is read in {@code DELTAQA_API_KEY}, the server
-     * in {@code DELTAQA_SERVER_URL}.
+     * Opens a Vision test on the page of a Playwright test: one check per size at each {@code check}, in
+     * the environment read in the browser, at density 1, the only one. Nothing is sent. The key is read
+     * in {@code DELTAQA_API_KEY}, the server in {@code DELTAQA_SERVER_URL}.
      *
-     * @throws UnsupportedBrowserException when the browser is not Chrome, Chromium or Edge — no launch is opened
+     * @throws UnsupportedBrowserException when the browser is not Chrome, Chromium or Edge
      * @throws DeltaQaConfigurationException naming the variable to set
      */
     public static VisionTest open(Page page, VisionSettings settings) {

@@ -8,21 +8,20 @@ require_relative "vision/frameworks"
 
 module DeltaQa
   # Delta-QA Vision for Ruby: a test (Selenium, Playwright, Ferrum, Capybara, Watir — under Chrome, Chromium or Edge)
-  # sends its pages to Delta-QA and reads the verdict.
+  # sends its pages to Delta-QA, each check alone.
   #
   #   DeltaQa::Vision.open(driver, id: "checkout", name: "Checkout", commit: sha) do |vision|
   #     vision.check("Cart", ignore: ["#now"])
   #   end
   module Vision
     Size = Relay::Size
-    PASSING = %w[NEW PASSED].freeze
 
     Check = Struct.new(:name, :sizes)
-    Results = Struct.new(:test_name, :commit, :commit_url, :launches)
 
     # Opens a Vision test on the page the test holds — a Selenium driver, a Playwright page, a Ferrum browser or page, a
-    # Capybara session, a Watir browser: one launch per size, the page at its own size when none is declared. With a
-    # block, the test is closed when the block returns, and its results are returned.
+    # Capybara session, a Watir browser: one check per size at each check, the page at its own size when none is
+    # declared. Nothing is sent: the settings are kept for the checks. With a block, the test is given to the block, and
+    # returned; nothing follows the block.
     def self.open(driver, id:, name:, commit:, branch:, tag: nil, base_branch: nil, app: nil, sizes: nil, env: ENV)
       { "id" => id, "name" => name, "commit" => commit }.each { |setting, value| require_text(value, setting) }
       require_branch(branch)
@@ -33,11 +32,9 @@ module DeltaQa
       request["appName"] = app unless app.nil?
       request.merge!("testKey" => id, "testName" => name, "commit" => commit, "branch" => branch)
       { "tag" => tag, "baseBranch" => base_branch }.each { |key, value| request[key] = value unless value.nil? }
-      test = Test.new(page, Relay::Launches.open(gate, page, request, sizes&.to_a), name, commit)
-      return test unless block_given?
-      yield test
-      # A block that raised keeps its own error: the launches stay open, closed by Delta-QA after its delay.
-      test.close
+      test = Test.new(page, Relay::Checks.prepare(gate, page, request, sizes&.to_a))
+      yield test if block_given?
+      test
     end
 
     # The adapter of the object the test holds, recognised by its class: a framework the test did not load is not one.
@@ -60,7 +57,7 @@ module DeltaQa
       raise ArgumentError, "The setting #{setting} of a Vision test is a text that is not empty" unless value.is_a?(String) && !value.empty?
     end
 
-    # A launch is always under a branch: the build of a tag or of a detached commit names the branch it is built for.
+    # A check is always under a branch: the build of a tag or of a detached commit names the branch it is built for.
     def self.require_branch(value)
       return if value.is_a?(String) && !value.empty?
 
@@ -69,48 +66,19 @@ module DeltaQa
     end
     private_class_method :require_text, :require_branch
 
-    # An open Vision test: its checks, then its close, which waits for the verdict and raises when a launch is not passed.
+    # An open Vision test: its checks, each sent alone. The verdict is read by the last step of the CI, never here.
     class Test
-      def initialize(driver, launches, name, commit)
+      def initialize(driver, checks)
         @driver = driver
-        @launches = launches
-        @name = name
-        @commit = commit
-        @names = {}
-        @closed = nil
-        @failure = nil
+        @checks = checks
       end
 
       # A check of the page: ignore leaves zones out, region looks at one zone alone. A zone is a CSS selector, a locator
-      # or an element of the test's framework.
+      # or an element of the test's framework. A name sent again in the test is sent again: the last check of a name
+      # replaces the former one.
       def check(name, ignore: [], region: nil)
-        raise ArgumentError, "A check of the Vision API needs its name, a text that is not empty" unless name.is_a?(String) && !name.empty?
-        raise "check after close: this Vision test is closed — open another one" if closed?
-        raise DuplicateCheckNameError, name if @names.key?(name)
-        @names[name] = true
-        Check.new(name, @launches.check(@driver, name, ignore.to_a, region.nil? ? [] : [region]))
-      end
-
-      def closed?
-        !@closed.nil? || !@failure.nil?
-      end
-
-      # Closes the launches and waits for their verdict; a second call gives the same results, or raises the same failure.
-      def close
-        raise @failure unless @failure.nil?
-        return @closed unless @closed.nil?
-        begin
-          read = @launches.close
-        rescue StandardError => e # the failure of the close is kept for a second call, then raised again
-          @failure = e
-          raise
-        end
-        results = Results.new(@name, @commit, Relay.commit_url(read[0], @commit), read)
-        if read.any? { |launch| !PASSING.include?(launch.result) }
-          @failure = TestFailedError.new(results)
-          raise @failure
-        end
-        @closed = results
+        raise ArgumentError, "A check of the Vision API needs its name, a text that is not empty, got #{name.inspect}" unless name.is_a?(String) && !name.empty?
+        Check.new(name, @checks.check(@driver, name, ignore.to_a, region.nil? ? [] : [region]))
       end
     end
   end

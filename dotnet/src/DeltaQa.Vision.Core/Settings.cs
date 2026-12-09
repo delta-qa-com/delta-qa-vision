@@ -24,7 +24,7 @@ public sealed record VisionSettings
 
     public string? Tag { get => _tag; init => _tag = OptionalText(value, nameof(Tag)); }
 
-    /// <summary>The branch the launch is filed under, as the CI gives it; the build of a tag or a detached commit names the branch it is built for.</summary>
+    /// <summary>The branch the checks are filed under, as the CI gives it; the build of a tag or a detached commit names the branch it is built for.</summary>
     public string Branch { get; }
 
     private readonly string? _baseBranch;
@@ -35,7 +35,7 @@ public sealed record VisionSettings
 
     public string? App { get => _app; init => _app = OptionalText(value, nameof(App)); }
 
-    /// <summary>One launch per size; none declared, the page is taken at its own size.</summary>
+    /// <summary>One check per size at each check; none declared, the page is taken at its own size.</summary>
     public IReadOnlyList<Size>? Sizes { get; init; }
 
     private static string RequireText(string value, string setting) =>
@@ -56,14 +56,12 @@ public sealed record CheckSettings
     public object? Region { get; init; }
 }
 
-/// <summary>A check sent: one per size.</summary>
-public sealed record SentCheck(Size Size, int Step, IReadOnlyList<string> UnreadableCanvases, IReadOnlyList<string> UnreachableResources);
+/// <summary>
+/// A check sent, one per size: received by Delta-QA, which compares it in the background. IsNew: no check of its name to
+/// compare to. ComparisonUrl: its comparison in Delta-QA.
+/// </summary>
+public sealed record SentCheck(Size Size, string CheckId, bool IsNew, string ComparisonUrl, IReadOnlyList<string> UnreadableCanvases,
+                               IReadOnlyList<string> UnreachableResources);
 
 /// <summary>A check of the test: its name, and what each size sent.</summary>
 public sealed record VisionCheck(string Name, IReadOnlyList<SentCheck> Sizes);
-
-/// <summary>The verdict of one launch.</summary>
-public sealed record LaunchResult(Size Size, string LaunchId, string Result, bool IsNew, string ComparisonUrl);
-
-/// <summary>The verdicts of a Vision test, and the link of its commit in Delta-QA.</summary>
-public sealed record VisionResults(string TestName, string Commit, string CommitUrl, IReadOnlyList<LaunchResult> Launches);

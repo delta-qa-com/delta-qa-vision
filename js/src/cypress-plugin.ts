@@ -1,8 +1,7 @@
 /**
  * `@delta-qa/vision/cypress/plugin` — the Node side of the Vision API in Cypress: called from
  * `setupNodeEvents`, it keeps the port of Chromium's protocol Cypress opens for its browser, and answers
- * the commands of `@delta-qa/vision/cypress` (`cy.visionOpen`, `cy.visionCheck`, `cy.visionClose`) by
- * the core — the same files sent for the same page as every adapter.
+ * the commands of `@delta-qa/vision/cypress` (`cy.visionOpen`, `cy.visionCheck`) by the core — the same files sent for the same page as every adapter.
  *
  * @example
  * // cypress.config.js
@@ -12,7 +11,7 @@
 import { connectCypress, requireCypressBrowser, type CypressBrowser, type CypressPage } from "./adapters/cypress/driver.js";
 import { afterFailure } from "./core/cleanup.js";
 import type { OnlyVisionSettings, VisionSettings, ZoneKind } from "./vision/settings.js";
-import { openOn, type VisionCheck, type VisionResults, type VisionTest } from "./vision/vision-test.js";
+import { heldDriver, openOn, type VisionCheck, type VisionTest } from "./vision/vision-test.js";
 
 /** What Cypress gives `setupNodeEvents` to register on: the events the plugin listens to. */
 export interface CypressPluginEvents {
@@ -34,7 +33,7 @@ export interface CypressCheckSettings {
  * Registers the Vision API of Delta-QA in a Cypress run.
  *
  * The connection to the browser is kept from one Vision test to the next, and let go — with the
- * Vision tests left open — at the end of each spec, when Cypress launches a browser again (the one
+ * Vision tests opened through it — at the end of each spec, when Cypress launches a browser again (the one
  * reached is gone), and when the open that made it fails.
  *
  * @returns the configuration, unchanged
@@ -75,7 +74,7 @@ export function deltaQaVision<C>(on: CypressPluginEvents, config: C): C {
       page ??= await connectCypress(port);
       let test: VisionTest<string>;
       try {
-        test = await openOn(page.driver, CYPRESS_ZONES, settings as OnlyVisionSettings<VisionSettings>);
+        test = await openOn(heldDriver(page.driver), CYPRESS_ZONES, settings as OnlyVisionSettings<VisionSettings>);
       } catch (error) {
         // A connection this open made, which no Vision test uses: let go at once.
         throw made && opened.size === 0 ? await afterFailure(error, letGo) : error;
@@ -87,17 +86,6 @@ export function deltaQaVision<C>(on: CypressPluginEvents, config: C): C {
     "deltaqa:check": async ({ id, name, settings }: { id: string; name: string; settings?: CypressCheckSettings }): Promise<VisionCheck> => {
       await page?.refresh();
       return testOf(id).check(name, settings);
-    },
-    "deltaqa:close": async ({ id }: { id: string }): Promise<VisionResults | null> => {
-      const test = opened.get(id);
-      if (test === undefined) {
-        return null;
-      }
-      try {
-        return await test.close();
-      } finally {
-        opened.delete(id);
-      }
     },
   });
   return config;

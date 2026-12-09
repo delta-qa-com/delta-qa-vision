@@ -143,7 +143,7 @@ public sealed class Shop : IDisposable
 public sealed class SameFilesAsJavaScriptBrowserTest(Shop shop) : IClassFixture<Shop>
 {
     private static readonly string JsSdk = Path.Combine(ContractUnitTest.Repository, "js");
-    private static readonly bool Plays = Directory.Exists("/Applications/Google Chrome.app") && File.Exists(Path.Combine(JsSdk, "dist/esm/core/launch.js"));
+    private static readonly bool Plays = Directory.Exists("/Applications/Google Chrome.app") && Directory.Exists(Path.Combine(JsSdk, "dist/esm"));
     private readonly ConcurrentQueue<(string Method, string Path, byte[] Body)> _received = new();
 
     [Fact]
@@ -155,10 +155,9 @@ public sealed class SameFilesAsJavaScriptBrowserTest(Shop shop) : IClassFixture<
         shop.Driver.ExecuteScript("document.getElementById('name').value = 'Ada'");
 
         VisionTest vision = Vision.Open(shop.Driver, new VisionSettings("shop", "Shop", "c0ffee", "main"), Env(gate));
-        vision.Check("Shop", new CheckSettings { Ignore = ["#now"] });
-        VisionResults results = vision.Close();
+        VisionCheck check = vision.Check("Shop", new CheckSettings { Ignore = ["#now"] });
 
-        Assert.Equal(["NEW"], results.Launches.Select(launch => launch.Result));
+        Assert.Equal(["c1"], check.Sizes.Select(sent => sent.CheckId));
         Assert.DoesNotContain("cd_frame_id_", SentTheSameAsJavaScript());
     }
 
@@ -175,11 +174,9 @@ public sealed class SameFilesAsJavaScriptBrowserTest(Shop shop) : IClassFixture<
         await page.EvaluateAsync("value => { document.getElementById('name').value = value; }", "Ada");
 
         PlaywrightVisionTest vision = await PlaywrightVision.OpenAsync(page, new VisionSettings("shop", "Shop", "c0ffee", "main"), Env(gate));
-        await vision.CheckAsync("Shop", new CheckSettings { Ignore = ["#now"] });
-        VisionResults results = await vision.CloseAsync();
+        VisionCheck check = await vision.CheckAsync("Shop", new CheckSettings { Ignore = ["#now"] });
 
-        Assert.Equal(["NEW"], results.Launches.Select(launch => launch.Result));
-        Assert.Equal(new Size(1280, 720), results.Launches[0].Size);
+        Assert.Equal(new Size(1280, 720), Assert.Single(check.Sizes).Size);
         SentTheSameAsJavaScript();
     }
 
@@ -210,12 +207,12 @@ public sealed class SameFilesAsJavaScriptBrowserTest(Shop shop) : IClassFixture<
         await now.DisposeAsync();
     }
 
-    /// <summary>Asserts that the check sent is the JavaScript SDK's, at the size of the launch, and gives its HTML.</summary>
+    /// <summary>Asserts that the check sent is the JavaScript SDK's, at the size of its environment, and gives its HTML.</summary>
     private string SentTheSameAsJavaScript()
     {
-        JsonNode opened = Only("POST", "/api/vision/v1/launches")["environment"]!;
-        JsonNode check = Only("POST", "/api/vision/v1/launches/l1/checks");
-        JsonNode reference = TakenByJavaScript(opened["width"]!.GetValue<int>(), opened["height"]!.GetValue<int>());
+        JsonNode check = Only("POST", "/api/vision/v1/checks");
+        JsonNode environment = check["environment"]!;
+        JsonNode reference = TakenByJavaScript(environment["width"]!.GetValue<int>(), environment["height"]!.GetValue<int>());
         string html = check["html"]!.GetValue<string>();
         Assert.Equal(reference["html"]!.GetValue<string>(), html);
         Assert.Equal(Identified(reference["resources"]!), Identified(check["resources"]!));
@@ -273,17 +270,13 @@ public sealed class SameFilesAsJavaScriptBrowserTest(Shop shop) : IClassFixture<
         return JsonNode.Parse(matching[0].Body)!;
     }
 
-    /// <summary>A local Delta-QA: it opens launch l1, lacks every resource, takes the check, and decides NEW.</summary>
+    /// <summary>A local Delta-QA: it lacks every resource, and receives the check as c1, new.</summary>
     private (int, string, byte[]) AnswerAsDeltaQa(string method, string path, byte[] body)
     {
         _received.Enqueue((method, path, body));
         string answer;
         int status = 200;
-        if (method == "POST" && path.EndsWith("/launches", StringComparison.Ordinal))
-        {
-            (status, answer) = (201, """{"launchId":"l1","isNew":true}""");
-        }
-        else if (path.EndsWith("/resources/missing", StringComparison.Ordinal))
+        if (path.EndsWith("/resources/missing", StringComparison.Ordinal))
         {
             answer = new JsonObject { ["sha256"] = JsonNode.Parse(body)!["sha256"]!.DeepClone() }.ToJsonString();
         }
@@ -291,17 +284,13 @@ public sealed class SameFilesAsJavaScriptBrowserTest(Shop shop) : IClassFixture<
         {
             (status, answer) = (201, "");
         }
-        else if (path.EndsWith("/checks", StringComparison.Ordinal))
+        else if (method == "POST" && path.EndsWith("/checks", StringComparison.Ordinal))
         {
-            (status, answer) = (201, """{"step":1}""");
-        }
-        else if (path.EndsWith("/close", StringComparison.Ordinal))
-        {
-            answer = "";
+            (status, answer) = (201, """{"checkId":"c1","isNew":true,"comparisonUrl":"https://app.delta-qa.example/comparisons/c1"}""");
         }
         else
         {
-            answer = """{"launchId":"l1","result":"NEW","isNew":true,"comparisonUrl":"https://app.delta-qa.example/comparisons/l1"}""";
+            (status, answer) = (404, """{"code":"NOT_FOUND","message":"no such route","params":{},"ticket":"t"}""");
         }
         return (status, "application/json", Encoding.UTF8.GetBytes(answer));
     }

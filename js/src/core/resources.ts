@@ -70,7 +70,7 @@ export interface ReadResources {
  * one the page cannot read — of another origin, redirected, or refused by the page (its Content
  * Security Policy) — outside the page, by the SDK ({@link readOutside}), with the cookies the browser
  * holds for its address, its user agent and the `Referer` the page would send. Nothing listens to the
- * network: when the launch opened does not matter. A copy waits until every document of the page has
+ * network: when the test opened does not matter. A copy waits until every document of the page has
  * received its document, within the navigation timeout of the test.
  *
  * Postcondition: each address once, in the order found; a copy of the browser is cited `200`; a
@@ -128,7 +128,7 @@ export async function readResources(driver: PageDriver, engineStyles: string): P
 /**
  * Each resource as it leaves: an animated image — told by its bytes, never by its type — frozen
  * (`stills` of the capture script), a still image in SVG at its dimensions in its place, so that
- * Delta-QA compares the same page at every launch; any other as it is. Only the resources whose first bytes may be an animated image
+ * Delta-QA compares the same page at every check; any other as it is. Only the resources whose first bytes may be an animated image
  * (`mayBeAnimated`) go back to the page whole.
  */
 async function frozen(driver: PageDriver, top: PageDocument, read: readonly Read[]): Promise<ReadResource[]> {

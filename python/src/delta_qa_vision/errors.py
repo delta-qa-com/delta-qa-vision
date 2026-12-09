@@ -29,15 +29,6 @@ class DeltaQaUnreachableError(Exception):
     """Delta-QA could not be reached: no answer came, the network said why (its cause)."""
 
 
-class LaunchResultTimeoutError(Exception):
-    """The wait for the result of a closed launch ran out: Delta-QA still compares it; the launch keeps running there."""
-
-    def __init__(self, launch_id: str, timeout_s: float, last_result: Optional[str]) -> None:
-        last = "" if last_result is None else f" (last read: {last_result})"
-        super().__init__(f"Delta-QA has not decided launch {launch_id} within {int(timeout_s * 1000)} ms{last}: the launch keeps running on Delta-QA")
-        self.launch_id = launch_id
-
-
 class ResourceUnreadableError(Exception):
     """A resource the page cites could not be read, for another reason than the network: nothing is sent."""
 
@@ -70,25 +61,9 @@ class UnsupportedDensityError(Exception):
 
 
 class UnsupportedBrowserError(Exception):
-    """The browser of the test is not Chrome, Chromium or Edge, the browsers Delta-QA Vision captures a page in: nothing is opened."""
+    """The browser of the test is not Chrome, Chromium or Edge, the browsers Delta-QA Vision captures a page in: nothing is sent."""
 
     code = "DELTAQA_UNSUPPORTED_BROWSER"
 
     def __init__(self, browser: str) -> None:
         super().__init__(f"Delta-QA Vision captures the page in Chrome, Chromium or Edge. This test runs in {browser}: run it under Chrome.")
-
-
-class DuplicateCheckNameError(ValueError):
-    """A check of the Vision test already has this name: the name pairs a check with its reference. Nothing is taken."""
-
-    def __init__(self, name: str) -> None:
-        super().__init__(f"The Vision test already has a check named {name}: give each check of a test its own name")
-
-
-class VisionTestFailedError(AssertionError):
-    """A launch of the Vision test was not passed: a difference awaits a judgment, or Delta-QA failed it."""
-
-    def __init__(self, results: Any) -> None:
-        launches = ", ".join(f"{launch.size} {launch.result}" for launch in results.launches)
-        super().__init__(f"Delta-QA did not pass the Vision test {results.test_name}: {launches} — judge it in Delta-QA: {results.commit_url}")
-        self.results = results

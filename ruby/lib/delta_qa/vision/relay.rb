@@ -29,8 +29,7 @@ module DeltaQa
       ReadResource = Struct.new(:url, :status, :content_type, :data, :sha256)
       Answered = Struct.new(:url, :final_url, :status, :content_type_header, :data)
       TakenPage = Struct.new(:snapshot, :resources, :unreachable, :zones)
-      SentCheck = Struct.new(:size, :step, :unreadable_canvases, :unreachable_resources)
-      LaunchResult = Struct.new(:size, :launch_id, :result, :is_new, :comparison_url)
+      SentCheck = Struct.new(:size, :check_id, :is_new, :comparison_url, :unreadable_canvases, :unreachable_resources)
 
       module_function
 
@@ -209,7 +208,7 @@ module DeltaQa
         raise UnsupportedDensityError, read["devicePixelRatio"] unless read["devicePixelRatio"] == 1
         unless read["width"].positive? && read["height"].positive? && read["language"] && !read["language"].empty? && read["timezone"] &&
                !read["timezone"].empty?
-          raise "The browser of the test gives no environment to open a launch in: #{read}"
+          raise "The browser of the test gives no environment to send a check in: #{read}"
         end
         { "browser" => "CHROMIUM", "width" => read["width"].to_i, "height" => read["height"].to_i, "language" => read["language"],
           "timezone" => read["timezone"], "colorScheme" => read["dark"] ? "DARK" : "LIGHT" }
@@ -556,10 +555,7 @@ module DeltaQa
         entry
       end
 
-      # --- The launches -------------------------------------------------------------------------------------------
-
-      RESULT_TIMEOUT_S = 15 * 60
-      POLL_INTERVAL_S = 2
+      # --- The checks ---------------------------------------------------------------------------------------------
 
       def take_page(driver, ignore, check, size)
         require_page(driver)
@@ -569,51 +565,45 @@ module DeltaQa
         TakenPage.new(snapshot, resources, unreachable, zones)
       end
 
-      def commit_url(result, commit)
-        suffix = "/comparisons/#{result.launch_id}"
-        unless result.comparison_url.end_with?(suffix)
-          raise "Delta-QA gave launch #{result.launch_id} the comparison address #{result.comparison_url}, not <app>#{suffix}: " \
-                "the SDK cannot compose the link of commit #{commit}"
-        end
-        "#{result.comparison_url.delete_suffix(suffix)}/ci/commit/#{URI.encode_www_form_component(commit).gsub("+", "%20")}"
-      end
-
       def require_sizes(sizes)
         raise ArgumentError, "sizes is empty: declare at least one size, or leave sizes out to take the page at its own size" if sizes.empty?
         seen = {}
         sizes.each do |size|
           raise ArgumentError, "A size is two whole numbers of CSS points above 0, got #{size}" unless size.width.positive? && size.height.positive?
-          raise ArgumentError, "The size #{size} is declared twice: each size is one launch" if seen.key?(size)
+          raise ArgumentError, "The size #{size} is declared twice: each size is one check" if seen.key?(size)
           seen[size] = true
         end
       end
 
-      # The launches of a Vision test: one per size, the page at its own size when none is declared.
-      class Launches
-        def self.open(gate, driver, request, sizes)
+      # The checks of a Vision test: each name sent once per size, each check alone; the page at its own size when no
+      # size is declared.
+      class Checks
+        # Reads the environment of the test's browser and keeps, per size, what every check of the test sends: nothing
+        # is sent.
+        def self.prepare(gate, driver, request, sizes)
           Relay.require_sizes(sizes) unless sizes.nil?
           environment = Relay.read_environment(driver)
           sent = request.dup
           sent.delete("baseBranch") if sent["baseBranch"].nil? || sent["baseBranch"] == sent["branch"]
-          launches = (sizes || [Size.new(environment["width"], environment["height"])]).map do |size|
-            opening = sent.merge("environment" => environment.merge("width" => size.width, "height" => size.height))
-            [size, gate.open_launch(opening)["launchId"]]
+          boxes = (sizes || [Size.new(environment["width"], environment["height"])]).map do |size|
+            [size, sent.merge("environment" => environment.merge("width" => size.width, "height" => size.height))]
           end
-          new(gate, launches, !sizes.nil?)
+          new(gate, boxes, !sizes.nil?)
         end
 
-        def initialize(gate, launches, resizes)
+        def initialize(gate, boxes, resizes)
           @gate = gate
-          @launches = launches
+          @boxes = boxes
           @resizes = resizes
         end
 
+        # Takes the page at every size, sends the resources it lacks once, then one check per size.
         def check(driver, name, ignore, check)
           if @resizes
             before = driver.viewport
             taken = []
             begin
-              @launches.each do |size, _|
+              @boxes.each do |size, _|
                 driver.resize(size)
                 taken << Relay.take_page(driver, ignore, check, size)
               end
@@ -626,40 +616,12 @@ module DeltaQa
           unique = {}
           taken.each { |page| page.resources.each { |resource| unique[resource.sha256] ||= resource } }
           Relay.send_missing(@gate, unique.values)
-          @launches.zip(taken).map do |(size, launch_id), page|
-            request = { "name" => name, "url" => page.snapshot.url, "title" => page.snapshot.title, "html" => page.snapshot.html,
-                        "engineStyles" => page.snapshot.engine_styles, "resources" => page.resources.map { |r| Relay.cited_entry(r) } }
+          @boxes.zip(taken).map do |(size, box), page|
+            request = box.merge("name" => name, "url" => page.snapshot.url, "title" => page.snapshot.title, "html" => page.snapshot.html,
+                                "engineStyles" => page.snapshot.engine_styles, "resources" => page.resources.map { |r| Relay.cited_entry(r) })
             request["zones"] = page.zones unless page.zones.nil?
-            added = @gate.add_check(launch_id, request)
-            SentCheck.new(size, added["step"].to_i, page.snapshot.unreadable_canvases, page.unreachable)
-          end
-        end
-
-        def close
-          @launches.each do |_, launch_id|
-            @gate.close_launch(launch_id)
-          rescue ApiError => e
-            raise unless e.code == "LAUNCH_CLOSED"
-            # Already closed by Delta-QA: its result is read the same way.
-          end
-          @launches.map do |size, launch_id|
-            read = wait_for_result(launch_id)
-            LaunchResult.new(size, launch_id, read["result"], read["isNew"] == true, read["comparisonUrl"])
-          end
-        end
-
-        private
-
-        def wait_for_result(launch_id)
-          deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + RESULT_TIMEOUT_S
-          last = nil
-          loop do
-            remaining = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
-            raise LaunchResultTimeoutError.new(launch_id, RESULT_TIMEOUT_S, last) if remaining <= 0
-            read = @gate.read_launch(launch_id, remaining)
-            last = read["result"]
-            return read unless last == "RUNNING"
-            sleep([POLL_INTERVAL_S, [deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC), 0].max].min)
+            sent = @gate.send_check(request)
+            SentCheck.new(size, sent["checkId"], sent["isNew"] == true, sent["comparisonUrl"], page.snapshot.unreadable_canvases, page.unreachable)
           end
         end
       end

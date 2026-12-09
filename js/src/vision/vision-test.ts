@@ -1,10 +1,7 @@
-import { withCleanup } from "../core/cleanup.js";
-import { commitUrl } from "../core/commit.js";
+import type { ComparedTo } from "../core/contract.js";
 import type { PageDriver } from "../core/driver.js";
-import type { Result } from "../core/contract.js";
 import { VisionGate } from "../core/gate.js";
-import { openSizedLaunches, type SizedLaunches, type Size } from "../core/sizes.js";
-import { DuplicateCheckNameError, PASSING, VisionTestFailedError } from "./errors.js";
+import { prepareChecks, type SizedChecks, type Size } from "../core/sizes.js";
 import {
   requireCheckSettings,
   requireSettings,
@@ -16,74 +13,78 @@ import {
 } from "./settings.js";
 
 /**
- * Opens a Vision test on the page an adapter drives ({@link open} for Playwright): what each adapter's
- * `open` calls, with what designates a zone in its framework.
+ * How a Vision test reaches the page of an adapter: the driver, lent for one piece of work — the
+ * reading of the environment, then each check. An adapter that holds a connection of its own to the
+ * browser opens it for the work and lets it go after.
  *
  * @internal
  */
-export async function openOn<Z, S extends VisionSettings>(
-  driver: PageDriver,
-  zones: ZoneKind<Z>,
-  settings: OnlyVisionSettings<S>,
-  /** What the adapter lets go once the test is closed — its connection to the browser; nothing by default. */
-  release: () => Promise<void> = async () => {},
-): Promise<VisionTest<Z>> {
-  requireSettings(settings);
-  const gate = VisionGate.fromEnvironment();
-  const { commit, tag, branch, baseBranch } = settings;
-  const launches = await openSizedLaunches(
-    gate,
-    driver,
-    {
-      ...(settings.app === undefined ? {} : { appName: settings.app }),
-      testKey: settings.id,
-      testName: settings.name,
-      commit,
-      ...(tag === null ? {} : { tag }),
-      branch,
-      ...(baseBranch === null ? {} : { baseBranch }),
-    },
-    settings.sizes,
-  );
-  return new VisionTest(driver, zones, settings.name, commit, launches, release);
+export type PageAccess = <T>(work: (driver: PageDriver) => Promise<T>) => Promise<T>;
+
+/** The access to a driver the adapter holds for the whole test. @internal */
+export function heldDriver(driver: PageDriver): PageAccess {
+  return (work) => work(driver);
 }
 
 /**
- * A Vision test opened on a page, until its close: its checks are sent as the test goes, compared by
- * Delta-QA after the close.
+ * Opens a Vision test on the page an adapter reaches ({@link open} for Playwright): what each adapter's
+ * `open` calls, with what designates a zone in its framework. Nothing is sent: each check goes alone.
+ *
+ * @internal
+ */
+export async function openOn<Z, S extends VisionSettings>(access: PageAccess, zones: ZoneKind<Z>, settings: OnlyVisionSettings<S>): Promise<VisionTest<Z>> {
+  requireSettings(settings);
+  const gate = VisionGate.fromEnvironment();
+  const { commit, tag, branch, baseBranch } = settings;
+  const checks = await access((driver) =>
+    prepareChecks(
+      gate,
+      driver,
+      {
+        ...(settings.app === undefined ? {} : { appName: settings.app }),
+        testKey: settings.id,
+        testName: settings.name,
+        commit,
+        ...(tag === null ? {} : { tag }),
+        branch,
+        ...(baseBranch === null ? {} : { baseBranch }),
+      },
+      settings.sizes,
+    ),
+  );
+  return new VisionTest(access, zones, settings.name, commit, checks);
+}
+
+/**
+ * A Vision test opened on a page: each check is sent alone as the test goes, and Delta-QA compares it in
+ * the background. Nothing closes a test: the last step of the CI reads the result of its commit
+ * (`npx @delta-qa/vision wait --commit <sha>`).
  */
 export class VisionTest<Z = unknown> {
-  readonly #driver: PageDriver;
+  readonly #access: PageAccess;
   readonly #zones: ZoneKind<Z>;
-  readonly #launches: SizedLaunches;
-  /** What the adapter lets go once the test is closed. */
-  readonly #release: () => Promise<void>;
-  readonly #names = new Set<string>();
+  readonly #checks: SizedChecks;
   #busy = false;
-  /** The close, once called: a second call answers it again, nothing asked of Delta-QA twice. */
-  #closing: Promise<VisionResults> | undefined;
 
   /** @internal — a test is opened by {@link open}, or the `open` of an adapter. */
   constructor(
-    driver: PageDriver,
+    access: PageAccess,
     zones: ZoneKind<Z>,
     /** The name the test is shown under. */
     readonly name: string,
-    /** The commit of the launches, as given. */
+    /** The commit of the checks, as given. */
     readonly commit: string,
-    launches: SizedLaunches,
-    release: () => Promise<void> = async () => {},
+    checks: SizedChecks,
   ) {
-    this.#driver = driver;
+    this.#access = access;
     this.#zones = zones;
-    this.#launches = launches;
-    this.#release = release;
+    this.#checks = checks;
   }
 
   /**
    * Sends the page as the test sees it now: at each size, the page resized then given back its
-   * viewport; its resources read from the page, those Delta-QA lacks sent once for every size. The
-   * check waits for its sending only — the comparison runs after {@link close}.
+   * viewport; its resources read from the page, those Delta-QA lacks sent once for every size; then one
+   * check per size, alone. The check waits for its sending only — Delta-QA compares it in the background.
    *
    * Its zones are designated at each size, in the page as it is then: the elements to ignore are left
    * out of the comparison, and with a region, only it is compared.
@@ -92,11 +93,11 @@ export class VisionTest<Z = unknown> {
    * await vision.check("Cart", { ignore: [page.locator("time"), page.getByTestId("advert")] });
    * await vision.check("Basket", { region: page.locator("#basket") });
    *
-   * @param name the name of the check, unique in this test: what pairs it with its reference
+   * @param name the name of the check, required: what alone pairs it with its reference; a check sent again
+   *   under the same name in this test replaces the former one
    * @param settings the zones of the check — only those of {@link CheckSettings} exist
    * @returns what was sent, and what of the page could not be kept, at each size
-   * @throws DuplicateCheckNameError at once, nothing taken, when the name is already taken in this test
-   * @throws TypeError naming an unknown or invalid setting, nothing taken
+   * @throws TypeError when the name is missing or empty, or naming an unknown or invalid setting — nothing taken
    * @throws UnsupportedDensityError when the browser of the test is not at density 1 — nothing is sent
    * @throws ZoneNotFoundError naming the zone that designates no element — nothing is sent
    * @throws ResourceUnreadableError, ResourceTooLargeError naming the resource — nothing is sent
@@ -104,85 +105,37 @@ export class VisionTest<Z = unknown> {
    */
   async check<S extends CheckSettings<Z>>(name: string, settings?: OnlyCheckSettings<S, Z>): Promise<VisionCheck> {
     if (typeof name !== "string" || name === "") {
-      throw new TypeError("A check of the Vision API needs its name, a text that is not empty");
+      throw new TypeError("A check of the Vision API needs its name, a text that is not empty: the name alone pairs it with its reference");
     }
     if (settings !== undefined) {
       requireCheckSettings(settings, this.#zones);
     }
-    this.#requireIdle("check");
-    if (this.#names.has(name)) {
-      throw new DuplicateCheckNameError(name);
+    if (this.#busy) {
+      throw new Error("check while a check of this Vision test is still being sent: await each check");
     }
-    this.#names.add(name);
     this.#busy = true;
     try {
-      const sent = await this.#launches.check(this.#driver, name, {
-        ignore: settings?.ignore ?? [],
-        check: settings?.region === undefined ? [] : [settings.region],
-      });
+      const sent = await this.#access((driver) =>
+        this.#checks.check(driver, name, {
+          ignore: settings?.ignore ?? [],
+          check: settings?.region === undefined ? [] : [settings.region],
+        }),
+      );
       return {
         name,
         sentResources: sent.sentResources,
-        sizes: sent.checks.map(({ size, step, unreadableCanvases, unreachableResources }) => ({
+        sizes: sent.checks.map(({ size, checkId, comparedTo, isNew, comparisonUrl, unreadableCanvases, unreachableResources }) => ({
           size,
-          step,
+          checkId,
+          ...(comparedTo === undefined ? {} : { comparedTo }),
+          isNew,
+          comparisonUrl,
           unreadableCanvases,
           unreachableResources,
         })),
       };
     } finally {
       this.#busy = false;
-    }
-  }
-
-  /** Whether {@link close} was called: no check is sent after it. */
-  get closed(): boolean {
-    return this.#closing !== undefined;
-  }
-
-  /**
-   * Closes every launch of the test and waits for Delta-QA to decide each result.
-   *
-   * Postcondition: a second call — awaited or side by side with the first — gives the same verdict,
-   * the same results or the same error, without asking Delta-QA again.
-   *
-   * @returns the results, when each is NEW or PASSED
-   * @throws VisionTestFailedError when a result is UNRESOLVED, REJECTED or FAILED — or one the SDK does
-   *   not know: the Playwright test fails, the message gives the link of the commit
-   * @throws LaunchResultTimeoutError when Delta-QA has not decided within the wait; DeltaQaApiError on a refusal
-   */
-  async close(): Promise<VisionResults> {
-    if (this.#closing === undefined) {
-      this.#requireIdle("close");
-      this.#closing = this.#close();
-    }
-    return this.#closing;
-  }
-
-  async #close(): Promise<VisionResults> {
-    const read = await withCleanup(() => this.#launches.close(), this.#release);
-    const first = read[0];
-    if (first === undefined) {
-      throw new Error("A Vision test has one launch at least: none was read");
-    }
-    const results: VisionResults = {
-      testName: this.name,
-      commit: this.commit,
-      commitUrl: commitUrl(first, this.commit),
-      launches: read.map(({ size, result, isNew, comparisonUrl }) => ({ size, result, isNew, comparisonUrl })),
-    };
-    if (results.launches.some((launch) => !PASSING.includes(launch.result))) {
-      throw new VisionTestFailedError(results);
-    }
-    return results;
-  }
-
-  #requireIdle(call: "check" | "close"): void {
-    if (this.closed) {
-      throw new Error(`${call} after close: this Vision test is closed — open another one`);
-    }
-    if (this.#busy) {
-      throw new Error(`${call} while a check of this Vision test is still being sent: await each check`);
     }
   }
 }
@@ -195,8 +148,14 @@ export interface VisionCheck {
   /** The check at each size, in the order of the sizes. */
   readonly sizes: readonly {
     readonly size: Size;
-    /** The rank of the check in the launch of this size, from 1. */
-    readonly step: number;
+    /** The check, as Delta-QA received it. */
+    readonly checkId: string;
+    /** The reference it is compared to — absent for a new check. */
+    readonly comparedTo?: ComparedTo;
+    /** No check of its name to compare to: a new check, never a failure — a person poses its reference in Delta-QA. */
+    readonly isNew: boolean;
+    /** The comparison of the check in Delta-QA, where a person judges its differences. */
+    readonly comparisonUrl: string;
     /**
      * Each canvas the browser refused to read (content of another origin), not in the HTML sent, then
      * each WebGL canvas whose drawing was lost once shown (without `preserveDrawingBuffer`), sent empty.
@@ -204,23 +163,5 @@ export interface VisionCheck {
     readonly unreadableCanvases: readonly string[];
     /** Each address the page cites that no answer came for: neither sent nor cited. */
     readonly unreachableResources: readonly string[];
-  }[];
-}
-
-/** What Delta-QA decided about a Vision test, read by {@link VisionTest.close}. */
-export interface VisionResults {
-  readonly testName: string;
-  /** The commit of the launches. */
-  readonly commit: string;
-  /** The commit in Delta-QA, `<app>/ci/commit/<commit>`: the launches of the commit, to judge. */
-  readonly commitUrl: string;
-  /** The result of each launch, in the order of the sizes. */
-  readonly launches: readonly {
-    readonly size: Size;
-    readonly result: Result;
-    /** No reference to compare to: the result `NEW` — UNRESOLVED with it awaits a judgment. */
-    readonly isNew: boolean;
-    /** The comparison of the launch in Delta-QA. */
-    readonly comparisonUrl: string;
   }[];
 }

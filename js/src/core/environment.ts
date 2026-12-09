@@ -8,7 +8,7 @@ import { topOf } from "./snapshot.js";
 export const DENSITY = 1;
 
 /**
- * The environment of a launch, read in the browser of the test: the size the page lays out
+ * The environment of the checks of a test, read in the browser of the test: the size the page lays out
  * at, the language, the time zone and the theme the page is told. Delta-QA shows the pages in it, at
  * density {@link DENSITY}, the one it admits.
  *
@@ -24,7 +24,7 @@ export async function readEnvironment(driver: PageDriver): Promise<Environment> 
   refuseOtherDensity(read.devicePixelRatio);
   if (!(read.width > 0) || !(read.height > 0) || !read.language || !read.timezone) {
     throw new Error(
-      `The browser of the test gives no environment to open a launch in: width ${read.width}, height ${read.height}, ` +
+      `The browser of the test gives no environment to send a check in: width ${read.width}, height ${read.height}, ` +
         `language "${read.language}", time zone "${read.timezone}"`,
     );
   }
@@ -41,7 +41,7 @@ export async function readEnvironment(driver: PageDriver): Promise<Environment> 
 /**
  * Refuses a page whose browser is not of Chromium's family, or whose screen density is not
  * {@link DENSITY}: what a check verifies before it takes the page, the density of a browser being able
- * to change after the launch opened.
+ * to change after the test opened.
  *
  * @throws UnsupportedBrowserError naming the browser of the test
  * @throws UnsupportedDensityError naming the density read

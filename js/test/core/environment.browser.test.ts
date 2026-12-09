@@ -5,11 +5,11 @@ import type { Environment } from "../../src/core/contract.js";
 import { readEnvironment } from "../../src/core/environment.js";
 import { VisionGate } from "../../src/core/gate.js";
 import { UnsupportedBrowserError, UnsupportedDensityError } from "../../src/core/errors.js";
-import { openLaunch, takePage } from "../../src/core/launch.js";
+import { sendCheck, takePage, type TakenPage } from "../../src/core/check.js";
 import { routes, startGate, type LocalGate } from "../gate-server.js";
 import { startSite, type LocalSite } from "../page-server.js";
 
-/** The environment of a launch is read in the browser of the test: a real Chromium, as each test sets it, at density 1 only. */
+/** The environment of the checks is read in the browser of the test: a real Chromium, as each test sets it, at density 1 only. */
 let browser: Browser;
 let site: LocalSite;
 let gate: LocalGate | undefined;
@@ -41,7 +41,7 @@ async function environmentOf(options: BrowserContextOptions): Promise<Environmen
   }
 }
 
-describe("the environment of a launch", () => {
+describe("the environment of the checks", () => {
   it.each<[BrowserContextOptions, Environment]>([
     [
       { viewport: { width: 1024, height: 700 }, locale: "fr-FR", timezoneId: "Europe/Paris", colorScheme: "dark", deviceScaleFactor: 1 },
@@ -79,19 +79,19 @@ describe("the environment of a launch", () => {
     }
   });
 
-  it("is what POST /launches receives: no density, the server's own", async () => {
+  it("is what POST /checks receives: no density, the server's own", async () => {
     gate = await startGate(
-      routes({ "POST /api/vision/v1/launches": () => ({ status: 201, body: { launchId: "cmp-1", isNew: true } }) }),
+      routes({ "POST /api/vision/v1/checks": () => ({ status: 201, body: { checkId: "chk-1", isNew: true, comparisonUrl: "https://app.delta-qa.example/comparisons/chk-1" } }) }),
     );
     const environment = await environmentOf({ viewport: { width: 800, height: 600 }, locale: "de-DE", timezoneId: "Asia/Tokyo", colorScheme: "dark" });
+    const taken: TakenPage = { snapshot: { url: "https://shop.example/", title: "", html: "<html></html>", engineStyles: "", unreadableCanvases: [] }, read: { resources: [], unreachable: [] } };
 
-    await openLaunch(VisionGate.fromEnvironment({ DELTAQA_API_KEY: "dqa_test", DELTAQA_SERVER_URL: gate.url }), {
-      testKey: "checkout",
-      testName: "Checkout",
-      commit: "a1b2c3d",
-      branch: "main",
-      environment,
-    });
+    await sendCheck(
+      VisionGate.fromEnvironment({ DELTAQA_API_KEY: "dqa_test", DELTAQA_SERVER_URL: gate.url }),
+      { testKey: "checkout", testName: "Checkout", commit: "a1b2c3d", branch: "main", environment },
+      taken,
+      "Cart",
+    );
 
     expect((gate.received[0]?.body as { environment: Environment }).environment).toEqual({
       browser: "CHROMIUM",

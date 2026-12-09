@@ -3,20 +3,27 @@ info:
   title: Delta-QA Vision API
   version: "1"
   description: |
-    A program — a CI running visual tests — opens a launch for a Vision test, sends its pages, and
-    reads the result Delta-QA decides. Delta-QA compares each page sent with the reference of the test
-    in the same environment the way a human eye would — not pixel by pixel like a machine: it reports
-    only the differences a person can see. A test without a reference there is new (`isNew`). A
-    program never poses a reference: a person does, in Delta-QA.
+    A program — a CI running visual tests — sends each page of a Vision test as a check, alone, and a
+    last step of its CI reads the result of its commit. Delta-QA compares each check, as soon as it is
+    received, with the check of the same name of the reference of the test in the same environment the way
+    a human eye would — not pixel by pixel like a machine: it reports only the differences a person can
+    see. A check whose name the reference does not hold is new (`isNew`). A program never poses a
+    reference: a person does, in Delta-QA.
+
+    A check fills its box — its test, its environment, its browser, its commit and its name —; nothing is
+    opened, nothing is closed. A check sent again to the same box replaces the former one; a test that
+    stops before its end sends fewer checks, and those its reference holds are read as not rendered
+    (`notRendered`), never compared. The name alone pairs a check with its reference: a check renamed is
+    new, and its former name not rendered.
 
     This contract is frozen once published: a version accepts what is added (an endpoint, an optional
     parameter, a field of an answer, an error code, a value of an enumeration — a client tolerates the
     ones it does not know). Removing, renaming, making mandatory or changing a meaning is a new version.
 
     Every request carries `Authorization: Bearer <key>`, an API key of a workspace (`dqa_…`). The
-    workspace is the key's: no address names one. Opening a launch, declaring and sending resources,
-    sending a check and closing a launch need a key whose role can edit (MAINTAINER);
-    reading the result of a launch, and the commits, needs a key of the workspace, whatever its role.
+    workspace is the key's: no address names one. Declaring and sending resources and sending a check
+    need a key whose role can edit (MAINTAINER); reading the commits needs a key of the workspace,
+    whatever its role.
 
     A request body declares its length (`Content-Length`). A body sent without one — with a
     `Transfer-Encoding`, in chunks — is refused `411 LENGTH_REQUIRED` before a byte of it is read, and
@@ -24,18 +31,17 @@ info:
 
     A resource is named by its SHA-256, lowercase hexadecimal. A program declares the hashes of the
     resources its pages cite (`POST /resources/missing`), then sends only the ones the workspace lacks
-    (`PUT /resources/{sha256}`): a suite already launched sends no resource again.
+    (`PUT /resources/{sha256}`): a suite already sent sends no resource again.
 
-    A page is sent to its launch as a check (`POST /launches/{launchId}/checks`): its HTML and the
-    hashes of the resources it cites, never their bytes.
+    A page is sent as a check (`POST /checks`): its HTML and the hashes of the resources it cites, never
+    their bytes.
 
-    A commit is the git commit tested — the text every launch gives (`commit`), required —, shared by
-    the launches of several machines without any creation before; a launch may give the git tag of that
-    commit too (`tag`), shown beside it, grouping nothing. Delta-QA never checks their form. The launches
-    of a commit are those whose pages carry it; only the last launch of each test in each environment
-    counts — a job relaunched under the same commit replaces its former launches —; its status is
-    calculated by Delta-QA at each reading, never stored, and a commit is never closed (`GET /commits`,
-    `GET /commits/{commit}`).
+    A commit is the git commit tested — the text every check gives (`commit`), required —, shared by the
+    checks of several machines without any creation before; a check may give the git tag of that commit
+    too (`tag`), shown beside it, grouping nothing. Delta-QA never checks their form. The checks of a
+    commit are those whose pages carry it; only the last check of each name of each test in each
+    environment counts; its status is calculated by Delta-QA at each reading, never stored, and a commit
+    is never closed (`GET /commits`, `GET /commits/{commit}`): RUNNING while a check of it is compared.
 servers:
   - url: https://api.delta-qa.com/api/vision/v1
 security:
@@ -46,11 +52,13 @@ paths:
       operationId: listCommits
       summary: Reads the commits of the workspace, the most recent first, with their status
       description: |
-        A page of the commits of the workspace of the key — the texts its launches gave —, each dated by
-        its first launch, the most recent first. The status of a commit is calculated from the last launch
-        of each test in each environment, in this order: RUNNING if one runs or is still open; FAILED if
-        Delta-QA could not compare one to its end; REJECTED if one has a difference judged a bug;
-        UNRESOLVED if one has a difference no one has judged; NEW if every one is NEW; otherwise PASSED — a launch NEW beside a launch compared counts as PASSED.
+        A page of the commits of the workspace of the key — the texts its checks gave —, each dated by
+        its first check, the most recent first. The status of a commit is calculated from the last check
+        of each name of each test in each environment, in this order: RUNNING if one is still compared;
+        FAILED if Delta-QA could not compare one to its end; REJECTED if one has a difference judged a
+        bug; UNRESOLVED if one has a difference no one has judged; NEW if every one is NEW; otherwise
+        PASSED — a check NEW beside a check compared counts as PASSED. A check not rendered counts in no
+        status.
         Nothing is written.
       parameters:
         - name: page
@@ -73,142 +81,69 @@ paths:
   /commits/{commit}:
     get:
       operationId: readCommit
-      summary: Reads a commit and its launches, with their results
+      summary: Reads a commit and its checks, with their results — what the last step of a CI waits for
       description: |
-        The launches that count in the commit — the last of each test in each environment, a launch
-        relaunched under the same commit left out —: its test, its environment, its branch and its base
-        branch, its result as `GET /launches/{launchId}` says it, and the result of each of its steps
-        compared. A commit only another workspace carries is unknown (COMMIT_NOT_FOUND). Nothing is
-        written.
+        The checks that count in the commit — the last of each name of each test in each environment, a
+        check sent again under the same commit replacing the former one —: its name, its test, its
+        environment, its branch and its base branch, and its result; then the checks the reference holds
+        that the commit did not send (`notRendered`). A CI reads it again while its status is RUNNING.
+        A commit only another workspace carries is unknown (COMMIT_NOT_FOUND). Nothing is written.
       parameters:
         - name: commit
           in: path
           required: true
-          description: The text of the commit, as the launches gave it — a slash is accepted as is
+          description: The text of the commit, as the checks gave it — a slash is accepted as is
           schema: { type: string, maxLength: 200 }
       responses:
         "200":
-          description: The commit and its launches
+          description: The commit and its checks
           content:
             application/json:
               schema: { $ref: "#/components/schemas/CommitDetail" }
         default: { $ref: "#/components/responses/Error" }
-  /launches:
+  /checks:
     post:
-      operationId: openLaunch
-      summary: Opens a launch of a Vision test, in an environment, under a branch
+      operationId: sendCheck
+      summary: Sends a check of a Vision test — a page, compared at once to the check of its name
       description: |
-        The test is recognised by its application and its test key, and created at its first launch.
-        A launch is always under a commit: without one, or with an empty one, it is refused
-        (COMMIT_REQUIRED) and nothing is opened; its tag is optional, empty being none.
-        A launch is always under a branch: without one, or with an empty one, it is refused
-        (BRANCH_REQUIRED) and nothing is opened; its base branch is optional.
+        The test is recognised by its application and its test key, and created at its first check.
+        A check is always under a commit: without one, or with an empty one, it is refused
+        (COMMIT_REQUIRED); its tag is optional, empty being none. A check is always under a branch:
+        without one, or with an empty one, it is refused (BRANCH_REQUIRED); its base branch is optional.
+        A check always has a name: without one it is refused (VALIDATION_ERROR naming `name`).
         The branches are found by their name, or added at their first use; the environment is found in
-        the list of the workspace, or added. The reference is the one of the branch, else of the base
-        branch, else the one without a branch; without any, the launch is new (`isNew`), and
-        its pages never become the reference by the launch: a person poses one in Delta-QA.
-        Once the organization of the workspace has used the checkpoints its offer allows this month, the
-        launch is refused (402 PLAN_LIMIT_REACHED, `params` naming `limit`, `current`, `max`, `plan`) and
-        nothing is opened, until the next month or a higher offer.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/OpenLaunchRequest" }
-      responses:
-        "201":
-          description: The launch is opened; send its pages to it
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Launch" }
-        "411": { $ref: "#/components/responses/LengthRequired" }
-        default: { $ref: "#/components/responses/Error" }
-  /launches/{launchId}:
-    get:
-      operationId: readLaunch
-      summary: Reads the result of a launch, as Delta-QA decides it
-      description: |
-        After the close, read it again while `result` is RUNNING. `isNew`: the test had no reference in
-        its environment and its branch. NEW: `isNew` — a new test is never a failure of the CI,
-        and a person poses its reference in Delta-QA. PASSED: no difference, or every difference
-        judged intended. UNRESOLVED: a difference no one has judged yet. REJECTED: a difference judged a bug. FAILED: Delta-QA could not
-        compare the launch to its end. `comparisonUrl` opens the comparison in Delta-QA, where a person
-        judges its differences. A launch of another workspace is unknown (LAUNCH_NOT_FOUND).
-      parameters:
-        - name: launchId
-          in: path
-          required: true
-          description: The launch, as `POST /launches` answered it
-          schema: { type: string }
-      responses:
-        "200":
-          description: The result of the launch
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/LaunchResult" }
-        default: { $ref: "#/components/responses/Error" }
-  /launches/{launchId}/checks:
-    post:
-      operationId: addCheck
-      summary: Sends a page to a launch — a check, a step of the test
-      description: |
-        The page becomes a step of the launch, at the rank after the last check: its HTML, its engine
-        styles, and the resources it cites, each by the SHA-256 of the bytes of its response — sent
-        before (`PUT /resources/{sha256}`). Each resource belongs to this step by the address, the method
-        and the body of its request. Nothing is compared yet: the comparison comes at the close.
-        A name need not be unique: the checks pair with those of the reference by their name when every
-        name is unique in the launch and in its reference, otherwise by their rank. A resource the
-        workspace does not hold refuses the check (RESOURCE_MISSING, `params.resources` names each); a
-        closed launch receives no check (LAUNCH_CLOSED). A launch of another workspace is unknown
-        (LAUNCH_NOT_FOUND). Nothing is written for a refused check.
+        the list of the workspace, or added. The reference is the check of the same name in the commit of
+        reference of the branch, else of the base branch, else the one without a branch; without any, the
+        check is new (`isNew`), and its page never becomes the reference by the check: a person poses one
+        in Delta-QA. The comparison runs in the background: the answer does not wait for it.
 
-        Its zones, when given, say what of the page is compared: the zones to ignore are left out of the comparison on both pages, whatever is checked; with
-        zones to check, only those are compared — without, the whole page is. Each zone is an element,
-        designated by the selector set the page script of Delta-QA built for it in the page; Delta-QA
-        finds it again on both pages by that set. A selector set without a CSS candidate, or refused for
-        its size or a dangerous value, refuses the check (VALIDATION_ERROR naming it).
-      parameters:
-        - name: launchId
-          in: path
-          required: true
-          description: The launch, as `POST /launches` answered it
-          schema: { type: string }
+        The page is sent with its HTML, its engine styles, and the resources it cites, each by the
+        SHA-256 of the bytes of its response — sent before (`PUT /resources/{sha256}`). Each resource
+        belongs to the check by the address, the method and the body of its request. A resource the
+        workspace does not hold refuses the check (RESOURCE_MISSING, `params.resources` names each).
+
+        Its zones, when given, say what of the page is compared: the zones to ignore are left out of the
+        comparison on both pages, whatever is checked; with zones to check, only those are compared —
+        without, the whole page is. Each zone is an element, designated by the selector set the page script
+        of Delta-QA built for it in the page; Delta-QA finds it again on both pages by that set. A selector
+        set without a CSS candidate, or refused for its size or a dangerous value, refuses the check
+        (VALIDATION_ERROR naming it).
+
+        Once the organization of the workspace has used the checkpoints its offer allows this month, the
+        check is refused (402 PLAN_LIMIT_REACHED, `params` naming `limit`, `current`, `max`, `plan`),
+        until the next month or a higher offer. Nothing is written for a refused check.
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/CheckRequest" }
+            schema: { $ref: "#/components/schemas/SendCheckRequest" }
       responses:
         "201":
-          description: The check is added to the launch
+          description: The check is received; its comparison runs in the background
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Check" }
+              schema: { $ref: "#/components/schemas/SentCheck" }
         "411": { $ref: "#/components/responses/LengthRequired" }
-        default: { $ref: "#/components/responses/Error" }
-  /launches/{launchId}/close:
-    post:
-      operationId: closeLaunch
-      summary: Closes a launch — Delta-QA compares each of its checks to its reference
-      description: |
-        The launch receives no check after. Delta-QA compares each check to its reference, as a human eye
-        would, in the background: the answer does not wait for it. A check
-        pairs with a check of the reference by its name when every name is unique in the launch and in
-        its reference, otherwise by its rank; a check of the reference without counterpart is removed.
-        A new launch, without a reference, has nothing to compare. A launch already closed is
-        refused (LAUNCH_CLOSED); a launch of another workspace is unknown (LAUNCH_NOT_FOUND). A launch
-        left open without a check for a delay of the server (30 minutes by default) is closed by the
-        server and compared the same way: its close is then refused (LAUNCH_CLOSED), and its result is
-        read by `GET /launches/{launchId}`.
-      parameters:
-        - name: launchId
-          in: path
-          required: true
-          description: The launch, as `POST /launches` answered it
-          schema: { type: string }
-      responses:
-        "202":
-          description: The launch is closed; its comparison is queued
         default: { $ref: "#/components/responses/Error" }
   /resources/missing:
     post:
@@ -295,7 +230,7 @@ components:
       enum: [CHROMIUM]
     ComparisonBrowser:
       type: string
-      description: "The browser the pages of a launch are reopened and compared in; absent from a launch: CHROMIUM. The pages are captured by the program, whatever this browser."
+      description: "The browser the page of a check is reopened and compared in; absent from a check: CHROMIUM. The pages are captured by the program, whatever this browser."
       enum: [CHROMIUM, FIREFOX, WEBKIT]
     ColorScheme:
       type: string
@@ -315,10 +250,10 @@ components:
     CommitStatus:
       type: string
       description: |
-        The status of a commit, calculated from the last launch of each test in each environment, in this
-        order — RUNNING if one runs; FAILED, a technical failure; REJECTED, a difference judged a bug;
-        UNRESOLVED, a difference not judged; PASSED, no difference, a launch NEW beside one compared
-        included; NEW, every launch NEW.
+        The status of a commit, calculated from the last check of each name of each test in each
+        environment, in this order — RUNNING if one is compared; FAILED, a technical failure; REJECTED, a
+        difference judged a bug; UNRESOLVED, a difference not judged; PASSED, no difference, a check NEW
+        beside one compared included; NEW, every check NEW.
       enum: [RUNNING, FAILED, REJECTED, UNRESOLVED, PASSED, NEW]
     SelectorKind:
       type: string
@@ -351,8 +286,6 @@ components:
         - INTERNAL_ERROR
         - RESOURCE_TOO_LARGE
         - RESOURCE_HASH_MISMATCH
-        - LAUNCH_NOT_FOUND
-        - LAUNCH_CLOSED
         - RESOURCE_MISSING
         - COMMIT_NOT_FOUND
         - LENGTH_REQUIRED
@@ -382,41 +315,20 @@ components:
         language: { type: string, description: "The BCP 47 language of the test's browser (navigator.language)" }
         timezone: { type: string, description: "The IANA time zone of the test's browser" }
         colorScheme: { $ref: "#/components/schemas/ColorScheme" }
-    OpenLaunchRequest:
-      type: object
-      additionalProperties: false
-      required: [testKey, testName, environment, commit, branch]
-      properties:
-        appName: { type: string, maxLength: 500, description: "The application of the test; with testKey, what recognises it" }
-        testKey: { type: string, maxLength: 500, description: What recognises the test in the workspace }
-        testName: { type: string, maxLength: 500, description: The name a test created by this launch takes }
-        environment: { $ref: "#/components/schemas/Environment" }
-        browser: { $ref: "#/components/schemas/ComparisonBrowser" }
-        commit: { type: string, maxLength: 200, description: "The git commit tested, its hash as the CI gives it; absent or empty is refused (COMMIT_REQUIRED)" }
-        tag: { type: string, maxLength: 200, description: "The git tag of the commit tested, if it has one; empty is none" }
-        branch: { type: string, maxLength: 500, description: "The branch the launch is filed under, as the CI gives it; absent or empty is refused (BRANCH_REQUIRED)" }
-        baseBranch: { type: string, maxLength: 500, description: The branch it falls back on when its own has no reference }
     ComparedTo:
       type: object
       required: [from]
       properties:
         from: { $ref: "#/components/schemas/ReferenceFrom" }
         branch: { type: string, description: The branch it is the reference of — absent for the reference without a branch }
-    Launch:
+    SentCheck:
       type: object
-      required: [launchId, isNew]
+      required: [checkId, isNew, comparisonUrl]
       properties:
-        launchId: { type: string }
+        checkId: { type: string }
         comparedTo: { $ref: "#/components/schemas/ComparedTo" }
-        isNew: { type: boolean, description: "No reference to compare to: a new launch" }
-    LaunchResult:
-      type: object
-      required: [launchId, result, isNew, comparisonUrl]
-      properties:
-        launchId: { type: string }
-        result: { $ref: "#/components/schemas/Result" }
-        isNew: { type: boolean, description: "No reference to compare to: a new launch, its result NEW" }
-        comparisonUrl: { type: string, format: uri, description: The comparison of the launch in Delta-QA }
+        isNew: { type: boolean, description: "No check of its name to compare to: a new check" }
+        comparisonUrl: { type: string, format: uri, description: The comparison of the check in Delta-QA }
     Sha256:
       type: string
       description: The SHA-256 of the bytes of a resource, lowercase hexadecimal
@@ -458,12 +370,21 @@ components:
             The type of the response; omitted when neither the site nor the browser gave one — the server
             then takes the one the extension of the address gives
         sha256: { $ref: "#/components/schemas/Sha256" }
-    CheckRequest:
+    SendCheckRequest:
       type: object
       additionalProperties: false
-      required: [url, html, engineStyles, resources]
+      required: [testKey, testName, environment, commit, branch, name, url, html, engineStyles, resources]
       properties:
-        name: { type: string, maxLength: 500, description: "The name of the check, unique in its launch: what pairs it with its reference" }
+        appName: { type: string, maxLength: 500, description: "The application of the test; with testKey, what recognises it" }
+        testKey: { type: string, maxLength: 500, description: What recognises the test in the workspace }
+        testName: { type: string, maxLength: 500, description: The name a test created by this check takes }
+        environment: { $ref: "#/components/schemas/Environment" }
+        browser: { $ref: "#/components/schemas/ComparisonBrowser" }
+        commit: { type: string, maxLength: 200, description: "The git commit tested, its hash as the CI gives it; absent or empty is refused (COMMIT_REQUIRED)" }
+        tag: { type: string, maxLength: 200, description: "The git tag of the commit tested, if it has one; empty is none" }
+        branch: { type: string, maxLength: 500, description: "The branch the check is filed under, as the CI gives it; absent or empty is refused (BRANCH_REQUIRED)" }
+        baseBranch: { type: string, maxLength: 500, description: The branch it falls back on when its own has no reference }
+        name: { type: string, maxLength: 500, description: "The name of the check, what alone pairs it with its reference; the same name sent again replaces it" }
         url: { type: string, description: The address of the page }
         title: { type: string, description: The title of the page }
         html: { type: string, description: "The HTML of the page, as the page script serialised it" }
@@ -560,21 +481,16 @@ components:
         y: { type: number }
         width: { type: number }
         height: { type: number }
-    Check:
-      type: object
-      required: [step]
-      properties:
-        step: { type: integer, minimum: 1, description: "The rank of the check in its launch, from 1" }
     Commit:
       type: object
       required: [commit, tags, firstScanAt, status]
       properties:
-        commit: { type: string, description: "The text of the commit, as the launches gave it" }
+        commit: { type: string, description: "The text of the commit, as the checks gave it" }
         tags:
           type: array
           items: { type: string }
-          description: The git tags of the launches that count in it, each once, in the order of their launches — empty without a tag
-        firstScanAt: { type: string, format: date-time, description: When its first launch was opened }
+          description: The git tags of the checks that count in it, each once, in the order they were received — empty without a tag
+        firstScanAt: { type: string, format: date-time, description: When its first check was received }
         status: { $ref: "#/components/schemas/CommitStatus" }
     CommitPage:
       type: object
@@ -590,43 +506,48 @@ components:
         totalPages: { type: integer, minimum: 0, description: The number of pages }
         first: { type: boolean, description: Whether it is the first page }
         last: { type: boolean, description: Whether it is the last page }
-    Step:
+    CommitCheck:
       type: object
-      required: [step, result]
+      required: [checkId, testKey, testName, environment, browser, result, isNew, comparisonUrl]
       properties:
-        step: { type: integer, minimum: 0, description: The rank of the step in its launch }
-        result: { $ref: "#/components/schemas/Result" }
-    CommitLaunch:
-      type: object
-      required: [launchId, testKey, testName, environment, browser, result, isNew, comparisonUrl, steps]
-      properties:
-        launchId: { type: string }
+        checkId: { type: string }
+        name: { type: string, description: "The name of the check — absent for a launch of several checks sent before checks were sent alone" }
         appName: { type: string, description: The application of the test — absent without one }
         testKey: { type: string, description: "What recognises the test, with its application" }
         testName: { type: string, description: The name of the test }
         environment: { $ref: "#/components/schemas/Environment" }
         browser: { $ref: "#/components/schemas/ComparisonBrowser" }
-        branch: { type: string, description: The branch the launch is filed under — absent without one }
+        branch: { type: string, description: The branch the check is filed under — absent without one }
         baseBranch: { type: string, description: The branch it falls back on — absent without one }
         result: { $ref: "#/components/schemas/Result" }
-        isNew: { type: boolean, description: "No reference to compare to: a new launch" }
-        comparisonUrl: { type: string, format: uri, description: The comparison of the launch in Delta-QA }
-        steps:
-          type: array
-          items: { $ref: "#/components/schemas/Step" }
-          description: Its steps compared, in their order — none before the comparison, nor for NEW
+        isNew: { type: boolean, description: "No check of its name to compare to: a new check" }
+        comparisonUrl: { type: string, format: uri, description: The comparison of the check in Delta-QA }
+    NotRendered:
+      type: object
+      required: [testKey, testName, environment, browser, name]
+      description: A check the reference holds that the commit did not send — shown, never compared, never counted in the status.
+      properties:
+        testKey: { type: string, description: "What recognises the test, with its application" }
+        testName: { type: string, description: The name of the test }
+        environment: { $ref: "#/components/schemas/Environment" }
+        browser: { $ref: "#/components/schemas/ComparisonBrowser" }
+        name: { type: string, description: The name of the check }
     CommitDetail:
       type: object
-      required: [commit, tags, firstScanAt, status, launches]
+      required: [commit, tags, firstScanAt, status, checks, notRendered]
       properties:
         commit: { type: string, description: The text of the commit }
         tags:
           type: array
           items: { type: string }
-          description: The git tags of the launches that count in it, each once, in the order of their launches — empty without a tag
-        firstScanAt: { type: string, format: date-time, description: When its first launch was opened }
+          description: The git tags of the checks that count in it, each once, in the order they were received — empty without a tag
+        firstScanAt: { type: string, format: date-time, description: When its first check was received }
         status: { $ref: "#/components/schemas/CommitStatus" }
-        launches:
+        checks:
           type: array
-          items: { $ref: "#/components/schemas/CommitLaunch" }
-          description: The launches that count in it — the last of each test in each environment —, in the order they were opened
+          items: { $ref: "#/components/schemas/CommitCheck" }
+          description: The checks that count in it — the last of each name of each test in each environment and browser —, in the order they were received
+        notRendered:
+          type: array
+          items: { $ref: "#/components/schemas/NotRendered" }
+          description: The checks the reference holds that the commit did not send

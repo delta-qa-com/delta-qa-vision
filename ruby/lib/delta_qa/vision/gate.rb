@@ -14,6 +14,7 @@ module DeltaQa
       SAAS_SERVER_URL = "https://api.delta-qa.com".freeze
       KEY_SHOWN_AS = "[API key]".freeze
       HEADER_SAFE = /\A[\x21-\x7e]+\z/
+      TIMEOUT_S = 300
 
       def self.api_key_of(env)
         variable = API_KEY_VARIABLE
@@ -58,10 +59,6 @@ module DeltaQa
       end
       alias to_s inspect
 
-      def open_launch(request)
-        json(*call("POST", "/launches", JSON.generate(request), "application/json"))
-      end
-
       def declare_resources(sha256)
         json(*call("POST", "/resources/missing", JSON.generate({ "sha256" => sha256 }), "application/json"))["sha256"]
       end
@@ -71,17 +68,9 @@ module DeltaQa
         nil
       end
 
-      def add_check(launch_id, request)
-        json(*call("POST", "/launches/#{escape(launch_id)}/checks", JSON.generate(request), "application/json"))
-      end
-
-      def close_launch(launch_id)
-        call("POST", "/launches/#{escape(launch_id)}/close", nil, nil)
-        nil
-      end
-
-      def read_launch(launch_id, timeout_s)
-        json(*call("GET", "/launches/#{escape(launch_id)}", nil, nil, timeout_s: timeout_s))
+      # Sends one check: the comparison runs in the background on Delta-QA, the answer does not wait for it.
+      def send_check(request)
+        json(*call("POST", "/checks", JSON.generate(request), "application/json"))
       end
 
       def refusal(method, path, status, text, subject)
@@ -106,14 +95,14 @@ module DeltaQa
         URI.encode_www_form_component(segment).gsub("+", "%20")
       end
 
-      def call(method, path, body, content_type, subject: nil, timeout_s: 300)
+      def call(method, path, body, content_type, subject: nil)
         uri = URI.parse("#{@server_url}#{API_PATH}#{path}")
         request = Net::HTTPGenericRequest.new(method, !body.nil?, true, uri.request_uri,
                                               { "Accept" => "application/json", "Authorization" => "Bearer #{@api_key}" })
         request["Content-Type"] = content_type unless content_type.nil?
         request.body = body unless body.nil?
         begin
-          response = Net::HTTP.start(uri.host, uri.port, use_ssl: uri.scheme == "https", open_timeout: timeout_s, read_timeout: timeout_s) do |http|
+          response = Net::HTTP.start(uri.host, uri.port, use_ssl: uri.scheme == "https", open_timeout: TIMEOUT_S, read_timeout: TIMEOUT_S) do |http|
             http.request(request)
           end
         rescue SystemCallError, IOError, SocketError, Timeout::Error, OpenSSL::SSL::SSLError => e

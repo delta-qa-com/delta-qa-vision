@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace DeltaQa\Vision\Tests;
 
 use DeltaQa\Vision\CdpSession;
+use DeltaQa\Vision\DeltaQaApiException;
 use DeltaQa\Vision\DeltaQaConfigurationException;
 use DeltaQa\Vision\Relay;
 use DeltaQa\Vision\ResourceTooLargeException;
 use DeltaQa\Vision\SeleniumPageDriver;
 use DeltaQa\Vision\Size;
+use DeltaQa\Vision\Vision;
 use DeltaQa\Vision\VisionGate;
 use DeltaQa\Vision\VisionSettings;
 use Facebook\WebDriver\Remote\DesiredCapabilities;
@@ -47,8 +49,7 @@ final class ContractUnitTest extends TestCase
     /** @return list<array{string, string}> */
     public static function routes(): array
     {
-        return [['post', '/launches'], ['get', '/launches/{launchId}'], ['post', '/launches/{launchId}/checks'], ['post', '/launches/{launchId}/close'],
-            ['post', '/resources/missing'], ['put', '/resources/{sha256}']];
+        return [['post', '/checks'], ['post', '/resources/missing'], ['put', '/resources/{sha256}']];
     }
 
     #[DataProvider('routes')]
@@ -57,13 +58,15 @@ final class ContractUnitTest extends TestCase
         self::assertArrayHasKey($method, self::contract()['paths'][$route], "$method $route");
     }
 
-    /** @return array<string, array{string, list<string>, list<string>}> The schema, the fields the SDK sends, the optional fields it leaves out. */
+    /** @return array<string, array{string, list<string>, list<string>}> The schema, the fields the SDK sends or reads, the optional fields it leaves out. */
     public static function schemas(): array
     {
         return [
-            'OpenLaunchRequest' => ['OpenLaunchRequest', ['appName', 'testKey', 'testName', 'commit', 'tag', 'branch', 'baseBranch', 'environment'], ['browser']],
+            'SendCheckRequest' => ['SendCheckRequest', ['appName', 'testKey', 'testName', 'environment', 'commit', 'tag', 'branch', 'baseBranch', 'name', 'url',
+                'title', 'html', 'engineStyles', 'resources', 'zones'], ['browser']],
             'Environment' => ['Environment', ['browser', 'width', 'height', 'language', 'timezone', 'colorScheme'], []],
-            'CheckRequest' => ['CheckRequest', ['name', 'url', 'title', 'html', 'engineStyles', 'resources', 'zones'], []],
+            'SentCheck' => ['SentCheck', ['checkId', 'comparedTo', 'isNew', 'comparisonUrl'], []],
+            'ComparedTo' => ['ComparedTo', ['from', 'branch'], []],
             'CitedResource' => ['CitedResource', ['url', 'method', 'requestBodyHash', 'status', 'contentType', 'sha256'], []],
             'DeclareResourcesRequest' => ['DeclareResourcesRequest', ['sha256'], []],
         ];
@@ -99,6 +102,46 @@ final class ContractUnitTest extends TestCase
             self::assertStringEndsWith($got, $refused->getMessage());
         }
         self::assertSame('main', (new VisionSettings(id: 'checkout', name: 'Checkout', commit: 'c0ffee', branch: 'main'))->branch);
+    }
+
+    public function testOpeningATestSendsNothingAndTouchesNoPage(): void
+    {
+        $page = new FakePage();
+        // Nothing listens on port 9: a request would fail.
+        $vision = Vision::open($page, new VisionSettings(id: 'checkout', name: 'Checkout', commit: 'c0ffee', branch: 'main'), self::unreachable());
+        self::assertSame([], $page->scripts);
+        try {
+            $vision->check('');
+            self::fail('a check without a name');
+        } catch (\InvalidArgumentException $refused) {
+            self::assertSame('A check of the Vision API needs its name, a text that is not empty', $refused->getMessage());
+        }
+        self::assertSame([], $page->scripts);
+    }
+
+    public function testSizesAreRefusedWhenTheTestOpens(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('The size 800x600 is declared twice: each size is one check');
+        Vision::open(new FakePage(), new VisionSettings(id: 'checkout', name: 'Checkout', commit: 'c0ffee', branch: 'main',
+            sizes: [new Size(800, 600), new Size(800, 600)]), self::unreachable());
+    }
+
+    public function testTheAnswerOfACheckIsRead(): void
+    {
+        $sent = Relay::sentCheck(new Size(800, 600), ['checkId' => 'k1', 'isNew' => false, 'comparedTo' => ['from' => 'BASE_BRANCH', 'branch' => 'main'],
+            'comparisonUrl' => 'https://app.delta-qa.example/comparisons/k1'], [], []);
+        self::assertSame(['k1', false, 'BASE_BRANCH', 'main', 'https://app.delta-qa.example/comparisons/k1'],
+            [$sent->checkId, $sent->isNew, $sent->comparedTo?->from, $sent->comparedTo?->branch, $sent->comparisonUrl]);
+        self::assertNull(Relay::sentCheck(new Size(800, 600), ['checkId' => 'k2', 'isNew' => true, 'comparisonUrl' => 'https://x.example/comparisons/k2'], [], [])->comparedTo);
+        $this->expectException(DeltaQaApiException::class);
+        Relay::sentCheck(new Size(800, 600), ['isNew' => true, 'comparisonUrl' => 'https://x.example/comparisons/k3'], [], []);
+    }
+
+    /** @return array<string, string> */
+    private static function unreachable(): array
+    {
+        return ['DELTAQA_API_KEY' => 'dqa_secret', 'DELTAQA_SERVER_URL' => 'http://127.0.0.1:9'];
     }
 
     public function testThePackageCarriesTheCaptureScript(): void
@@ -142,7 +185,7 @@ final class ContractUnitTest extends TestCase
         ob_start();
         var_dump($gate);
         self::assertStringNotContainsString('dqa_secret', (string) ob_get_clean());
-        $refusal = $gate->refusal('POST', '/api/vision/v1/launches', 401, '{"code":"UNAUTHORIZED","message":"bad key dqa_secret"}', null);
+        $refusal = $gate->refusal('POST', '/api/vision/v1/checks', 401, '{"code":"UNAUTHORIZED","message":"bad key dqa_secret"}', null);
         self::assertSame('UNAUTHORIZED', $refusal->errorCode);
         self::assertStringNotContainsString('dqa_secret', $refusal->getMessage());
         self::assertStringContainsString('[API key]', $refusal->getMessage());

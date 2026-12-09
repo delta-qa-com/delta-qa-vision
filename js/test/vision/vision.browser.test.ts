@@ -1,13 +1,13 @@
 import { chromium, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { OpenLaunchRequest } from "../../src/core/contract.js";
-import { DuplicateCheckNameError, open, UnsupportedDensityError, VisionTestFailedError } from "../../src/index.js";
+import type { SendCheckRequest } from "../../src/core/contract.js";
+import { open, UnsupportedDensityError } from "../../src/index.js";
 import { startSite, type LocalSite } from "../page-server.js";
 import { APP_URL, startDeltaQa, type Decision, type LocalDeltaQa } from "./local-delta-qa.js";
 
 /**
- * The Vision API: `open`, `check`, `close` on a real Chromium driven by Playwright, the
- * pages of a local site sent to a local Delta-QA that decides each launch.
+ * The Vision API: `open`, then `check`, on a real Chromium driven by Playwright, the pages of a local
+ * site sent to a local Delta-QA, each check alone.
  */
 const KEY = "dqa_v1s10n-key"; // gitleaks:allow — a fake key the tests prove never shown
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
@@ -54,8 +54,8 @@ afterEach(async () => {
   deltaQa = undefined;
 });
 
-/** A local Delta-QA that decides every launch the same, reached as a CI reaches it. */
-async function deltaQaDeciding(decide: (request: OpenLaunchRequest) => Decision): Promise<LocalDeltaQa> {
+/** A local Delta-QA that decides every check the same, reached as a CI reaches it. */
+async function deltaQaDeciding(decide: (request: SendCheckRequest) => Decision): Promise<LocalDeltaQa> {
   deltaQa = await startDeltaQa(decide);
   vi.stubEnv("DELTAQA_SERVER_URL", deltaQa.gate.url);
   return deltaQa;
@@ -73,88 +73,72 @@ const calls = (local: LocalDeltaQa) =>
 /** What a Vision test gives when the commit has no tag and the run no base branch: `null`, written. */
 const RUN = { commit: "a1b2c3d", tag: null, branch: "main", baseBranch: null } as const;
 
-describe("a Vision test, opened, checked, closed", () => {
-  it("passes on PASSED: recognised by (app, id), its name only shown, the check sent before the close", async () => {
+describe("a Vision test, opened then checked", () => {
+  it("sends nothing at the open; a check sends its resources, then itself alone with its test, its environment, its commit and its name", async () => {
     const local = await deltaQaDeciding(() => ({ result: "PASSED", isNew: false }));
     const page = await newPage();
 
     const vision = await open(page, { id: "checkout", name: "Checkout", app: "Shop", commit: "a1b2c3d", tag: null, branch: "main", baseBranch: null });
+    expect(calls(local)).toEqual([]);
     await page.goto(`${site.url}/cart`);
     const check = await vision.check("Cart");
 
     expect(calls(local)).toEqual([
-      "POST /launches",
       "POST /resources/missing",
       "PUT /resources/{sha256}",
       "PUT /resources/{sha256}",
       "PUT /resources/{sha256}",
-      "POST /launches/cmp-1/checks",
+      "POST /checks",
     ]);
-    expect(check).toMatchObject({ name: "Cart", sentResources: 3, sizes: [{ size: { width: 1280, height: 720 }, step: 1 }] });
-
-    const results = await vision.close();
-
-    expect(local.launches[0]?.request).toEqual({
+    const { url, title, html, engineStyles, resources, ...box } = local.checks[0]?.request as SendCheckRequest;
+    expect(box).toEqual({
       appName: "Shop",
       testKey: "checkout",
       testName: "Checkout",
       commit: "a1b2c3d",
       branch: "main",
+      name: "Cart",
       environment: { browser: "CHROMIUM", width: 1280, height: 720, language: "en-US", timezone: expect.any(String), colorScheme: "LIGHT" },
     });
-    expect(local.launches[0]?.checks.map((one) => one.name)).toEqual(["Cart"]);
-    expect(results).toEqual({
-      testName: "Checkout",
-      commit: "a1b2c3d",
-      commitUrl: `${APP_URL}/ci/commit/a1b2c3d`,
-      launches: [{ size: { width: 1280, height: 720 }, result: "PASSED", isNew: false, comparisonUrl: `${APP_URL}/comparisons/cmp-1` }],
+    expect({ url, title, resources: resources.length }).toEqual({ url: `${site.url}/cart`, title: "Cart", resources: 3 });
+    expect(html).toContain("laid out at 1280x720");
+    expect(engineStyles).toEqual(expect.any(String));
+    expect(check).toEqual({
+      name: "Cart",
+      sentResources: 3,
+      sizes: [
+        {
+          size: { width: 1280, height: 720 },
+          checkId: "chk-1",
+          isNew: false,
+          comparisonUrl: `${APP_URL}/comparisons/chk-1`,
+          unreadableCanvases: [],
+          unreachableResources: [],
+        },
+      ],
     });
   });
 
-  it("lets the test pass on NEW", async () => {
+  it("says a check is new when Delta-QA has no check of its name to compare to", async () => {
     await deltaQaDeciding(() => ({ result: "NEW", isNew: true }));
     const page = await newPage();
     await page.goto(`${site.url}/cart`);
 
     const vision = await open(page, { ...RUN, id: "checkout", name: "Checkout" });
-    await vision.check("Cart");
 
-    await expect(vision.close()).resolves.toMatchObject({ launches: [{ result: "NEW", isNew: true }] });
-  });
-
-  it.each<Decision>([
-    { result: "UNRESOLVED", isNew: false },
-    { result: "REJECTED", isNew: false },
-    { result: "FAILED", isNew: false },
-  ])("fails the test on $result (isNew $isNew), the message giving the link of the commit — never the key", async (decision) => {
-    await deltaQaDeciding(() => decision);
-    const page = await newPage();
-    await page.goto(`${site.url}/cart`);
-    const vision = await open(page, { id: "checkout", name: "Checkout", commit: "release/2.3", tag: null, branch: "main", baseBranch: null });
-    await vision.check("Cart");
-
-    const failure = await vision.close().then(
-      () => undefined,
-      (error: unknown) => error,
-    );
-
-    expect(failure).toBeInstanceOf(VisionTestFailedError);
-    const message = (failure as Error).message;
-    expect(message).toContain(`${APP_URL}/ci/commit/release%2F2.3`);
-    expect(message).toContain(`1280×720: ${decision.result}${decision.isNew ? " (new test)" : ""}`);
-    expect(message).not.toContain(KEY);
-    expect((failure as VisionTestFailedError).results.commitUrl).toBe(`${APP_URL}/ci/commit/release%2F2.3`);
+    await expect(vision.check("Cart")).resolves.toMatchObject({ sizes: [{ isNew: true }] });
   });
 
   it("sends the branch, the tag and the base branch given, neither of the last two written null, and never a base branch equal to the branch", async () => {
     const local = await deltaQaDeciding(() => ({ result: "PASSED", isNew: false }));
     const page = await newPage();
+    await page.goto(`${site.url}/cart`);
 
-    await (await open(page, { ...RUN, id: "a", name: "A" })).close();
-    await (await open(page, { id: "b", name: "B", commit: "a1b2c3d", tag: "v2.3", branch: "feature/cart", baseBranch: "main" })).close();
-    await (await open(page, { id: "c", name: "C", commit: "a1b2c3d", tag: null, branch: "main", baseBranch: "main" })).close();
+    await (await open(page, { ...RUN, id: "a", name: "A" })).check("Cart");
+    await (await open(page, { id: "b", name: "B", commit: "a1b2c3d", tag: "v2.3", branch: "feature/cart", baseBranch: "main" })).check("Cart");
+    await (await open(page, { id: "c", name: "C", commit: "a1b2c3d", tag: null, branch: "main", baseBranch: "main" })).check("Cart");
 
-    const [a, b, c] = local.launches.map((launch) => launch.request);
+    const [a, b, c] = local.checks.map((check) => check.request);
     expect(a).toMatchObject({ commit: "a1b2c3d", branch: "main" });
     for (const absent of ["tag", "baseBranch", "appName"]) {
       expect(a).not.toHaveProperty(absent);
@@ -164,59 +148,18 @@ describe("a Vision test, opened, checked, closed", () => {
     expect(c).not.toHaveProperty("baseBranch");
     expect(c).not.toHaveProperty("tag");
   });
-});
 
-describe("closing twice", () => {
-  it.each<Decision>([
-    { result: "PASSED", isNew: false },
-    { result: "UNRESOLVED", isNew: false },
-  ])("gives the same verdict on $result, without an error of its own nor a second call to Delta-QA — awaited or side by side", async (decision) => {
-    const local = await deltaQaDeciding(() => decision);
-    const page = await newPage();
-    const vision = await open(page, { id: "checkout", name: "Checkout", commit: "c0ffee", tag: null, branch: "main", baseBranch: null });
-    const verdict = (promise: Promise<unknown>) => promise.then((results) => ({ results }), (error: unknown) => ({ error }));
+  it("has no close: nothing waits for a verdict in the test", async () => {
+    await deltaQaDeciding(() => ({ result: "PASSED", isNew: false }));
+    const vision = await open(await newPage(), { ...RUN, id: "checkout", name: "Checkout" });
 
-    const [first, beside] = await Promise.all([verdict(vision.close()), verdict(vision.close())]);
-    const callsBefore = local.gate.received.length;
-    const again = await verdict(vision.close());
-
-    expect(beside).toEqual(first);
-    expect(again).toEqual(first);
-    if ("error" in first) {
-      expect(first.error).toBeInstanceOf(VisionTestFailedError);
-      expect((again as { error: unknown }).error).toBe(first.error);
-    }
-    expect(local.gate.received).toHaveLength(callsBefore);
-    expect(calls(local).filter((call) => call.endsWith("/close"))).toHaveLength(1);
-    await expect(vision.check("After")).rejects.toThrow("check after close: this Vision test is closed");
-  });
-});
-
-describe("a Vision test the server closed, left without a check for its delay", () => {
-  it("close() reads the verdict of each size instead of throwing LAUNCH_CLOSED", async () => {
-    const local = await deltaQaDeciding(() => ({ result: "UNRESOLVED", isNew: false }));
-    const page = await newPage();
-    const vision = await open(page, { id: "checkout", name: "Checkout", commit: "c0ffee", tag: null, branch: "main", baseBranch: null, sizes: [{ width: 800, height: 600 }, { width: 375, height: 667 }] });
-    await page.goto(`${site.url}/cart`);
-    await vision.check("Cart");
-    local.closeIdleLaunches();
-
-    const failure = await vision.close().catch((error: unknown) => error);
-
-    expect(failure).toBeInstanceOf(VisionTestFailedError);
-    expect((failure as Error).message).not.toContain("LAUNCH_CLOSED");
-    expect((failure as VisionTestFailedError).results.launches.map((launch) => launch.result)).toEqual(["UNRESOLVED", "UNRESOLVED"]);
-    expect(calls(local).filter((call) => call.endsWith("/close") || call.startsWith("GET")).sort()).toEqual([
-      "GET /launches/cmp-1",
-      "GET /launches/cmp-2",
-      "POST /launches/cmp-1/close",
-      "POST /launches/cmp-2/close",
-    ]);
+    expect("close" in vision).toBe(false);
+    expect("closed" in vision).toBe(false);
   });
 });
 
 describe("a check, in several sizes", () => {
-  it("takes one page per size, the page resized in the test's browser, one launch per size, the resources sent once", async () => {
+  it("takes one page per size, the page resized in the test's browser, one check per size, the resources sent once", async () => {
     const local = await deltaQaDeciding(() => ({ result: "PASSED", isNew: false }));
     const page = await newPage();
     await page.goto(`${site.url}/cart`);
@@ -231,40 +174,29 @@ describe("a check, in several sizes", () => {
       ],
     });
     const check = await vision.check("Cart");
-    const results = await vision.close();
 
-    expect(local.launches.map((launch) => [launch.request.environment.width, launch.request.environment.height])).toEqual([
+    const requests = local.checks.map((one) => one.request);
+    expect(requests.map((request) => [request.environment.width, request.environment.height])).toEqual([
       [1024, 700],
       [375, 667],
     ]);
-    expect(local.launches.map((launch) => launch.checks.length)).toEqual([1, 1]);
-    expect(local.launches[0]?.checks[0]?.html).toContain("laid out at 1024x700");
-    expect(local.launches[1]?.checks[0]?.html).toContain("laid out at 375x667");
+    expect(requests.map((request) => request.name)).toEqual(["Cart", "Cart"]);
+    expect(requests[0]?.html).toContain("laid out at 1024x700");
+    expect(requests[1]?.html).toContain("laid out at 375x667");
     expect(calls(local).filter((call) => call === "POST /resources/missing")).toHaveLength(1);
     expect(local.sent).toHaveLength(3); // the sheet, the logo, the paper of the sheet: once each
     expect(new Set(local.sent).size).toBe(3);
-    expect(local.launches[1]?.checks[0]?.resources.map((one) => one.sha256).sort()).toEqual([...local.sent].sort());
+    expect(requests[1]?.resources.map((one) => one.sha256).sort()).toEqual([...local.sent].sort());
     expect(check.sentResources).toBe(3);
-    expect(check.sizes.map((one) => one.size)).toEqual([
-      { width: 1024, height: 700 },
-      { width: 375, height: 667 },
+    expect(check.sizes.map((one) => [one.size, one.comparisonUrl])).toEqual([
+      [{ width: 1024, height: 700 }, `${APP_URL}/comparisons/chk-1`],
+      [{ width: 375, height: 667 }, `${APP_URL}/comparisons/chk-2`],
     ]);
-    expect(results.launches.map((launch) => launch.comparisonUrl)).toEqual([`${APP_URL}/comparisons/cmp-1`, `${APP_URL}/comparisons/cmp-2`]);
     expect(page.viewportSize()).toEqual({ width: 1280, height: 720 });
     expect(await page.evaluate(() => [innerWidth, innerHeight])).toEqual([1280, 720]);
   });
 
-  it("fails the test when one size of several is UNRESOLVED, naming that size", async () => {
-    await deltaQaDeciding((request) => ({ result: request.environment.width === 375 ? "UNRESOLVED" : "PASSED", isNew: false }));
-    const page = await newPage();
-    await page.goto(`${site.url}/cart`);
-    const vision = await open(page, { id: "checkout", name: "Checkout", commit: "c0ffee", tag: null, branch: "main", baseBranch: null, sizes: [{ width: 1024, height: 700 }, { width: 375, height: 667 }] });
-    await vision.check("Cart");
-
-    await expect(vision.close()).rejects.toThrow(`the Vision test "Checkout" did not pass — 375×667: UNRESOLVED. Judge it in Delta-QA: ${APP_URL}/ci/commit/c0ffee`);
-  });
-
-  it("refuses sizes declared twice, before any launch", async () => {
+  it("refuses sizes declared twice, nothing sent", async () => {
     const local = await deltaQaDeciding(() => ({ result: "PASSED", isNew: false }));
     const page = await newPage();
 
@@ -276,19 +208,36 @@ describe("a check, in several sizes", () => {
 });
 
 describe("the name of a check", () => {
-  it("refuses a name already taken in this test at once, naming it — nothing taken nor sent", async () => {
+  it.each<[string, unknown]>([
+    ["left out", undefined],
+    ["empty", ""],
+    ["not a text", 42],
+  ])("is required: a name %s is refused at once, nothing taken nor sent", async (_what, name) => {
     const local = await deltaQaDeciding(() => ({ result: "PASSED", isNew: false }));
     const page = await newPage();
     await page.goto(`${site.url}/cart`);
     const vision = await open(page, { ...RUN, id: "checkout", name: "Checkout" });
+
+    await expect(vision.check(name as string)).rejects.toThrow(
+      new TypeError("A check of the Vision API needs its name, a text that is not empty: the name alone pairs it with its reference"),
+    );
+    expect(local.gate.received).toEqual([]);
+  });
+
+  it("sends a name sent again in this test a second time, without an error: the last one replaces the former in Delta-QA", async () => {
+    const local = await deltaQaDeciding(() => ({ result: "PASSED", isNew: false }));
+    const page = await newPage();
+    await page.goto(`${site.url}/cart`);
+    const vision = await open(page, { ...RUN, id: "checkout", name: "Checkout" });
+
     await vision.check("Cart");
-    const before = local.gate.received.length;
+    const again = await vision.check("Cart");
 
-    const duplicate = vision.check("Cart");
-
-    await expect(duplicate).rejects.toThrow(DuplicateCheckNameError);
-    await expect(duplicate).rejects.toThrow('The check "Cart" is already taken in this Vision test');
-    expect(local.gate.received).toHaveLength(before);
+    expect(again.name).toBe("Cart");
+    expect(local.checks.map((check) => [check.request.testKey, check.request.name])).toEqual([
+      ["checkout", "Cart"],
+      ["checkout", "Cart"],
+    ]);
   });
 
   it("accepts the same name in another test", async () => {
@@ -299,12 +248,15 @@ describe("the name of a check", () => {
     await (await open(page, { ...RUN, id: "a", name: "A" })).check("Cart");
     await (await open(page, { ...RUN, id: "b", name: "B" })).check("Cart");
 
-    expect(local.launches.map((launch) => launch.checks.map((one) => one.name))).toEqual([["Cart"], ["Cart"]]);
+    expect(local.checks.map((check) => [check.request.testKey, check.request.name])).toEqual([
+      ["a", "Cart"],
+      ["b", "Cart"],
+    ]);
   });
 });
 
 describe("the settings of open, at run time", () => {
-  it("refuses a setting it does not know, naming it, before any launch — the JavaScript caller has no compiler", async () => {
+  it("refuses a setting it does not know, naming it, nothing sent — the JavaScript caller has no compiler", async () => {
     const local = await deltaQaDeciding(() => ({ result: "PASSED", isNew: false }));
     const page = await newPage();
     const settings = { ...RUN, id: "a", name: "A", matchLevel: "Layout" } as unknown as Parameters<typeof open>[1];
@@ -325,7 +277,7 @@ describe("the settings of open, at run time", () => {
     ["a base branch left out", { commit: "a1", tag: null, branch: "main" }, "The setting baseBranch of a Vision test is required, a text that is not empty or null when there is none; got nothing"],
     ["an empty base branch", { commit: "a1", tag: null, branch: "main", baseBranch: "" }, "The setting baseBranch of a Vision test is required, a text that is not empty or null when there is none; got an empty text (write null when there is none)"],
     ["saveNewTests, gone from the Vision API", { commit: "a1", tag: null, branch: "main", baseBranch: null, saveNewTests: true }, "Unknown setting of a Vision test: saveNewTests"],
-  ])("refuses %s, naming it, before any launch — only null, written, says a value does not exist, never for the commit nor the branch", async (_what, run, message) => {
+  ])("refuses %s, naming it, nothing sent — only null, written, says a value does not exist, never for the commit nor the branch", async (_what, run, message) => {
     const local = await deltaQaDeciding(() => ({ result: "PASSED", isNew: false }));
     const page = await newPage();
     const settings = { id: "a", name: "A", ...run } as unknown as Parameters<typeof open>[1];
@@ -337,7 +289,7 @@ describe("the settings of open, at run time", () => {
 });
 
 describe("the density of the test's browser", () => {
-  it("a browser at density 2 opens no launch: UnsupportedDensityError, nothing sent", async () => {
+  it("a browser at density 2 opens no Vision test: UnsupportedDensityError, nothing sent", async () => {
     const local = await deltaQaDeciding(() => ({ result: "PASSED", isNew: false }));
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 2 });
     contexts.push(context);
@@ -348,7 +300,7 @@ describe("the density of the test's browser", () => {
     expect(calls(local)).toEqual([]);
   });
 
-  it("a check taken once the density left 1 is refused: nothing but the launch sent", async () => {
+  it("a check taken once the density left 1 is refused: nothing sent", async () => {
     const local = await deltaQaDeciding(() => ({ result: "PASSED", isNew: false }));
     const page = await newPage();
     const vision = await open(page, { ...RUN, id: "checkout", name: "Checkout" });
@@ -357,6 +309,6 @@ describe("the density of the test's browser", () => {
     await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 720, deviceScaleFactor: 2, mobile: false });
 
     await expect(vision.check("Cart")).rejects.toThrow(/density of 2 .*deviceScaleFactor: 1/);
-    expect(calls(local)).toEqual(["POST /launches"]);
+    expect(calls(local)).toEqual([]);
   });
 });

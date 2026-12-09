@@ -1,7 +1,7 @@
 {
   "name": "@delta-qa/vision",
   "version": "0.0.0",
-  "description": "Delta-QA Vision SDK — a test sends its pages to Delta-QA and reads the verdict",
+  "description": "Delta-QA Vision SDK — a test sends its pages to Delta-QA, and the last step of the CI reads the verdict",
   "license": "Apache-2.0",
   "homepage": "https://delta-qa.com",
   "author": {
@@ -24,6 +24,9 @@
   "main": "dist/cjs/index.js",
   "module": "dist/esm/index.js",
   "types": "dist/esm/index.d.ts",
+  "bin": {
+    "delta-qa-vision": "dist/esm/bin.js"
+  },
   "exports": {
     ".": {
       "import": {

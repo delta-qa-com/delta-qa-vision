@@ -6,12 +6,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** The settings of a Vision test refuse a launch Delta-QA would refuse, before anything is sent. */
+/** The settings of a Vision test refuse a check Delta-QA would refuse, before anything is sent. */
 @DisplayName("the settings of a Vision test")
 class VisionSettingsUnitTest {
 
     @Test
-    @DisplayName("a branch absent is refused: a launch is always under a branch")
+    @DisplayName("a branch absent is refused: a check is always under a branch")
     void anAbsentBranchIsRefused() {
         assertThatThrownBy(() -> VisionSettings.of("checkout", "Checkout", "c0ffee", null, null, null))
                 .isInstanceOf(NullPointerException.class)
@@ -19,7 +19,7 @@ class VisionSettingsUnitTest {
     }
 
     @Test
-    @DisplayName("an empty branch is refused: a launch is always under a branch")
+    @DisplayName("an empty branch is refused: a check is always under a branch")
     void anEmptyBranchIsRefused() {
         assertThatThrownBy(() -> VisionSettings.of("checkout", "Checkout", "c0ffee", null, "", null))
                 .isInstanceOf(IllegalArgumentException.class)

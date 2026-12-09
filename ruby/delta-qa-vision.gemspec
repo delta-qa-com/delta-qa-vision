@@ -4,7 +4,7 @@ repository = "https://github.com/delta-qa-com/delta-qa-vision"
 Gem::Specification.new do |spec|
   spec.name = "delta-qa-vision"
   spec.version = "0.0.0"
-  spec.summary = "Delta-QA Vision SDK: a Selenium, Playwright, Ferrum, Capybara or Watir test sends its pages to Delta-QA and reads the verdict"
+  spec.summary = "Delta-QA Vision SDK: a Selenium, Playwright, Ferrum, Capybara or Watir test sends its pages to Delta-QA, which compares them"
   spec.authors = ["Delta-QA"]
   spec.email = ["support@delta-qa.com"]
   spec.homepage = "https://delta-qa.com"

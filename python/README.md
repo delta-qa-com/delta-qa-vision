@@ -44,15 +44,18 @@ settings = VisionSettings(
     branch=os.environ.get("GITHUB_HEAD_REF") or (os.environ["GITHUB_REF_NAME"] if os.environ["GITHUB_REF_TYPE"] == "branch" else None),
     base_branch=os.environ.get("GITHUB_BASE_REF") or None,
 )
-with delta_qa_vision.open(driver, settings) as vision:
-    driver.get("https://shop.example/cart")
-    vision.check("Cart")
-    driver.find_element(By.ID, "pay").click()
-    vision.check("Payment", CheckSettings(ignore=["#now", (By.ID, "advert")]))
-# closed: raises VisionTestFailedError when Delta-QA decides UNRESOLVED, REJECTED or FAILED
+vision = delta_qa_vision.open(driver, settings)
+driver.get("https://shop.example/cart")
+vision.check("Cart")
+driver.find_element(By.ID, "pay").click()
+vision.check("Payment", CheckSettings(ignore=["#now", (By.ID, "advert")]))
 ```
 
-The `with` block closes the test only when its body succeeds: a test that already failed keeps its own error, and its launches are closed by Delta-QA after a delay. Without `with`, call `vision.close()`, which returns the `VisionResults` (each launch, its result, the link of its comparison and of the commit).
+Each `check` sends its page to Delta-QA at once: there is nothing to close. `check` returns the check sent at each size, with the link of its comparison (`comparison_url`). A test that stops halfway has sent the checks it reached.
+
+`with delta_qa_vision.open(driver, settings) as vision:` is accepted too; the end of the block sends nothing.
+
+The result is read once, by the last step of the CI — see [The last step of the CI](#the-last-step-of-the-ci).
 
 ## Playwright
 
@@ -71,9 +74,9 @@ from delta_qa_vision import CheckSettings, VisionSettings
 def test_cart(page):  # the page fixture of pytest-playwright
     settings = VisionSettings(id="cart", name="Cart", commit=os.environ["GITHUB_SHA"],
                               branch=os.environ.get("GITHUB_HEAD_REF") or os.environ["GITHUB_REF_NAME"])  # the run of a branch
-    with delta_qa_vision.open(page, settings) as vision:
-        page.goto("https://shop.example/cart")
-        vision.check("Cart", CheckSettings(ignore=["#now", page.get_by_test_id("advert")]))
+    vision = delta_qa_vision.open(page, settings)
+    page.goto("https://shop.example/cart")
+    vision.check("Cart", CheckSettings(ignore=["#now", page.get_by_test_id("advert")]))
 ```
 
 Run it in Chrome, Chromium or Edge: `pytest --browser chromium`, or `--browser-channel chrome` for Google Chrome. Under Firefox or WebKit, opening the test fails with an unsupported-browser error.
@@ -92,10 +95,10 @@ Only the sync API is supported: a page of `playwright.async_api` is refused when
 | `name` | The name Delta-QA shows the test under |
 | `commit` | **Required**: the git commit tested, its hash as the CI gives it |
 | `tag` | The git tag of the commit, shown beside it; `None` when the commit has none — the common case |
-| `branch` | **Required**: the branch of the launch, as the CI gives it — never `None`: the build of a tag or of a detached commit names the branch it is built for |
+| `branch` | **Required**: the branch of the checks, as the CI gives it — never `None`: the build of a tag or of a detached commit names the branch it is built for |
 | `base_branch` | The branch whose reference is used while the branch has none — the target of a pull or merge request; `None` without one. Equal to the branch, it is not sent |
 | `app` | The application of the test, a label; optional |
-| `sizes` | The sizes the page is taken at: one launch per size, the page resized in the test's browser at each check and given back its size, its resources sent once; without it, the page's own size |
+| `sizes` | The sizes the page is taken at: one check per size, the page resized in the test's browser at each check and given back its size, its resources sent once; without it, the page's own size |
 
 A required setting left out, or a setting given as an empty text, is refused when the test opens, and nothing is sent.
 
@@ -129,7 +132,7 @@ Under Selenium, a check is taken from the top document of the page: switch back 
 
 ## Checks and zones
 
-`check(name)` sends the page as the test sees it now — the live DOM, the state of its fields, its web components and its frames, and the files it uses. Every check of a test has its own name: a name already taken is refused, and nothing is sent.
+`check(name)` sends the page as the test sees it now — the live DOM, the state of its fields, its web components and its frames, and the files it uses. The name is required: it pairs the check with the one of the same name in the reference, so keep it when the test changes. A check sent again under the same commit, test, environment and name replaces the former one.
 
 A check can leave **zones** out of the comparison (`ignore`: a clock, an advert) or compare **one zone alone** (`region`). An element to ignore inside a line of text, such as a date in a sentence, is ignored with the block that carries its line. Under Selenium, a zone is a CSS selector (a `str`), a locator tuple such as `(By.ID, "advert")` or a `WebElement`; under Playwright, see [Playwright](#playwright). Every element a zone designates is one zone; a zone that designates none fails the check, and nothing is sent.
 
@@ -137,35 +140,60 @@ A check can leave **zones** out of the comparison (`ignore`: a clock, an advert)
 vision.check("Cart", CheckSettings(ignore=["#now"], region="main"))
 ```
 
-## The verdict
+## The last step of the CI
 
-`close()` closes every launch of the test and waits for Delta-QA's result (at most 15 minutes):
+Once every test of the commit has run — on every machine —, a last step of the CI waits for the result of the commit and fails the pipeline when a difference awaits a judgment:
 
-| Result | The test |
+```bash
+npx @delta-qa/vision wait --commit <sha>
+```
+
+The command is the same whatever the language of your tests: it needs Node.js 22 or later on the machine of that step. The commit is `--commit`, else the variable `DELTAQA_COMMIT` — the same text the tests gave as `commit`. It reads `DELTAQA_API_KEY` and `DELTAQA_SERVER_URL` as the SDK does.
+
+It asks Delta-QA every 5 seconds while a check of the commit is still compared, 30 minutes at most (`--timeout <seconds>` to change it). Then it prints one line per check — its result, its test, its name, its size and the link of its comparison —, the checks not rendered — those the reference holds that the commit did not send: a test that stopped before its end, a check renamed —, then the status of the commit, and exits:
+
+| Exit code | When |
 |---|---|
-| `NEW` | Passes: a new test, without a reference — a new test is never a failure; a person poses its reference in Delta-QA |
-| `PASSED` | Passes: the same pages as the reference |
-| `UNRESOLVED` | Fails: a difference waits for a person's judgment — the message gives the link of the commit in Delta-QA |
-| `REJECTED` | Fails: a difference was judged a bug |
-| `FAILED` | Fails: Delta-QA could not compare the pages |
+| `0` | `PASSED` — no difference — or `NEW` — every check new, without a reference yet: a person poses it in Delta-QA |
+| `1` | `UNRESOLVED` (a difference to judge), `REJECTED` (a difference judged a bug) or `FAILED` (Delta-QA could not compare); or no check was received for the commit |
+| `2` | The command was misused, a variable is missing or wrong, the wait ran out, or Delta-QA could not be read — the message says which |
 
-A second call to `close()` gives the same results, or the same failure, without asking Delta-QA again.
+A check not rendered never fails the commit: it is shown, for a person to see what is missing.
+
+```yaml
+# GitLab CI: a job of the last stage
+vision-result:
+  stage: .post
+  image: node:22
+  script: npx @delta-qa/vision wait --commit "$CI_COMMIT_SHA"
+```
+
+```yaml
+# GitHub Actions: a job that needs the jobs of the tests
+vision-result:
+  needs: [e2e]
+  runs-on: ubuntu-latest
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+    - run: npx @delta-qa/vision wait --commit "$GITHUB_SHA"
+      env:
+        DELTAQA_API_KEY: ${{ secrets.DELTAQA_API_KEY }}
+```
 
 ## Errors
 
 | Error | When |
 |---|---|
 | `DeltaQaConfigurationError` | A variable is missing or wrong; the error names it |
-| `DeltaQaApiError` | Delta-QA refused a request: its code names the cause (e.g. `API_KEY_INVALID`, `INSUFFICIENT_ROLE`, `LAUNCH_CLOSED`, `PLAN_LIMIT_REACHED`), its ticket names the occurrence — quote it to the support |
+| `DeltaQaApiError` | Delta-QA refused a request: its code names the cause (e.g. `API_KEY_INVALID`, `INSUFFICIENT_ROLE`, `RESOURCE_MISSING`, `PLAN_LIMIT_REACHED`), its ticket names the occurrence — quote it to the support |
 | `DeltaQaUnreachableError` | No answer came from the server; the cause says what the network said |
-| `UnsupportedBrowserError` | The browser is not Chrome, Chromium or Edge; nothing is opened |
+| `UnsupportedBrowserError` | The browser is not Chrome, Chromium or Edge; nothing is sent |
 | `UnsupportedDensityError` | The page is shown at a device pixel ratio other than 1 |
-| `DuplicateCheckNameError` | `check` was given a name already taken in the test; nothing is sent |
 | `ZoneNotFoundError` | A zone of `check` matches no element of the page; the error names it, and nothing is sent |
 | `ResourceUnreadableError` | A file the page cites could not be read, or did not come whole within 30 seconds; the error names its address |
 | `ResourceTooLargeError` | A file the page cites is larger than Delta-QA admits; the check is not sent |
-| `LaunchResultTimeoutError` | The wait for a result ran out; the launch keeps running on Delta-QA, and the message gives the address of its comparison |
-| `VisionTestFailedError` | Delta-QA decided a launch `UNRESOLVED`, `REJECTED` or `FAILED`: the results give each launch, its comparison, and the link of the commit |
 
 Every error is importable from `delta_qa_vision`.
 

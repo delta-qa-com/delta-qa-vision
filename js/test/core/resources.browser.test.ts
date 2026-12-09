@@ -1,10 +1,11 @@
 import { playwrightDriver } from "../../src/adapters/playwright/driver.js";
 import { chromium, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { MAX_RESOURCE_BYTES, type CheckRequest, type CitedResource } from "../../src/core/contract.js";
+import { MAX_RESOURCE_BYTES, type CitedResource, type SendCheckRequest } from "../../src/core/contract.js";
 import { ResourceTooLargeError, ResourceUnreadableError } from "../../src/core/errors.js";
 import { VisionGate } from "../../src/core/gate.js";
-import { openLaunch, takePage, type OpenedLaunch, type TakenPage } from "../../src/core/launch.js";
+import { takePage, type PageCheck, type TakenPage } from "../../src/core/check.js";
+import { prepareChecks } from "../../src/core/sizes.js";
 import { readResources, sha256Hex, type ReadResource } from "../../src/core/resources.js";
 import { startGate, type Answer, type LocalGate, type Received } from "../gate-server.js";
 import { startSite, type LocalSite } from "../page-server.js";
@@ -108,13 +109,9 @@ async function shopPage(page: Page, path = "/shop"): Promise<Page> {
  * recomputes the hash of a resource received and refuses a check citing a hash it does not hold.
  */
 async function storingGate(stored: Map<string, Buffer> = new Map()): Promise<LocalGate> {
-  let launches = 0;
+  let checks = 0;
   return startGate((request: Received): Answer => {
     const path = request.path.replace("/api/vision/v1", "");
-    if (request.method === "POST" && path === "/launches") {
-      launches++;
-      return { status: 201, body: { launchId: `cmp-${launches}`, isNew: launches === 1 } };
-    }
     if (request.method === "POST" && path === "/resources/missing") {
       return { status: 200, body: { sha256: (request.body as { sha256: string[] }).sha256.filter((hash) => !stored.has(hash)) } };
     }
@@ -126,25 +123,29 @@ async function storingGate(stored: Map<string, Buffer> = new Map()): Promise<Loc
       stored.set(hash, request.bytes);
       return { status: 201 };
     }
-    if (request.method === "POST" && /^\/launches\/cmp-\d+\/checks$/.test(path)) {
-      const unknown = (request.body as CheckRequest).resources.filter((resource) => !stored.has(resource.sha256));
+    if (request.method === "POST" && path === "/checks") {
+      const unknown = (request.body as SendCheckRequest).resources.filter((resource) => !stored.has(resource.sha256));
       if (unknown.length > 0) {
         return { status: 400, body: { code: "RESOURCE_MISSING", message: "", params: { resources: unknown.map((r) => r.sha256) }, ticket: "t-2" } };
       }
-      return { status: 201, body: { step: 1 } };
+      checks++;
+      return { status: 201, body: { checkId: `chk-${checks}`, isNew: checks === 1, comparisonUrl: `https://app.delta-qa.example/comparisons/chk-${checks}` } };
     }
     throw new Error(`Unexpected request: ${request.method} ${request.path}`);
   });
 }
 
-async function launch(local: LocalGate): Promise<OpenedLaunch> {
-  return openLaunch(VisionGate.fromEnvironment({ DELTAQA_API_KEY: "dqa_test", DELTAQA_SERVER_URL: local.url }), {
+/** Sends one check of the page, alone, at its own size: what the core sends for a Vision test. */
+async function checkPage(local: LocalGate, page: Page, name: string): Promise<PageCheck & { sentResources: number }> {
+  const driver = playwrightDriver(page);
+  const checks = await prepareChecks(VisionGate.fromEnvironment({ DELTAQA_API_KEY: "dqa_test", DELTAQA_SERVER_URL: local.url }), driver, {
     testKey: "shop",
     testName: "Shop",
     commit: "a1b2c3d",
     branch: "main",
-    environment: { browser: "CHROMIUM", width: 1280, height: 720, language: "en-US", timezone: "UTC", colorScheme: "LIGHT" },
   });
+  const sent = await checks.check(driver, name);
+  return { ...(sent.checks[0] as PageCheck), sentResources: sent.sentResources };
 }
 
 /** The requests the gate received, as `METHOD path`, the hash of a resource shown as `{sha256}`. */
@@ -152,12 +153,12 @@ function calls(local: LocalGate): string[] {
   return local.received.map((request) => `${request.method} ${request.path.replace(/\/resources\/[0-9a-f]{64}$/, "/resources/{sha256}")}`);
 }
 
-function checkOf(local: LocalGate): CheckRequest {
+function checkOf(local: LocalGate): SendCheckRequest {
   const check = local.received.find((request) => request.path.endsWith("/checks"));
   if (!check) {
     throw new Error("no check received");
   }
-  return check.body as CheckRequest;
+  return check.body as SendCheckRequest;
 }
 
 const byUrl = (resources: readonly CitedResource[]) => [...resources].sort((a, b) => a.url.localeCompare(b.url));
@@ -282,16 +283,15 @@ describe("the resources of a check — read from the page, sent once", () => {
     const held = new Map([[sha256Hex(png("logo")), png("logo")]]);
     gate = await storingGate(held);
 
-    const sent = await (await launch(gate)).check(playwrightDriver(page), "Shop");
+    const sent = await checkPage(gate, page, "Shop");
 
     const declared = (gate.received.find((request) => request.path.endsWith("/resources/missing"))?.body as { sha256: string[] }).sha256;
     expect(declared).toHaveLength(12);
     expect(new Set(declared).size).toBe(12);
     expect(calls(gate)).toEqual([
-      "POST /api/vision/v1/launches",
       "POST /api/vision/v1/resources/missing",
       ...Array<string>(11).fill("PUT /api/vision/v1/resources/{sha256}"),
-      "POST /api/vision/v1/launches/cmp-1/checks",
+      "POST /api/vision/v1/checks",
     ]);
     const puts = gate.received.filter((request) => request.method === "PUT");
     expect(puts.map((request) => request.path.split("/").at(-1))).toEqual(declared.filter((hash) => hash !== sha256Hex(png("logo"))));
@@ -306,38 +306,43 @@ describe("the resources of a check — read from the page, sent once", () => {
       expect(resource).toMatchObject({ method: "GET", requestBodyHash: "", status: 200 });
       expect(declared).toContain(resource.sha256);
     }
-    expect(sent).toMatchObject({ step: 1, sentResources: 11 });
+    expect(sent).toMatchObject({ checkId: "chk-1", sentResources: 11 });
   });
 
-  it("at the second launch, site unchanged, no resource leaves again: only the HTML and the hashes", async () => {
+  it("at the second run, site unchanged, no resource leaves again: only the HTML and the hashes", async () => {
     gate = await storingGate();
-    const first = await (await launch(gate)).check(playwrightDriver(await shopPage(await signedInPage())), "Shop");
+    const first = await checkPage(gate, await shopPage(await signedInPage()), "Shop");
     const firstCheck = checkOf(gate);
     gate.received.length = 0;
 
-    const second = await (await launch(gate)).check(playwrightDriver(await shopPage(await signedInPage())), "Shop");
+    const second = await checkPage(gate, await shopPage(await signedInPage()), "Shop");
 
     expect(first.sentResources).toBe(12);
     expect(calls(gate)).toEqual([
-      "POST /api/vision/v1/launches",
       "POST /api/vision/v1/resources/missing",
-      "POST /api/vision/v1/launches/cmp-2/checks",
+      "POST /api/vision/v1/checks",
     ]);
     expect(second.sentResources).toBe(0);
     expect(byUrl(checkOf(gate).resources)).toEqual(byUrl(firstCheck.resources));
   });
 
-  it("opening the launch before or after page.goto changes nothing: no listening to the network", async () => {
+  it("preparing the checks before or after page.goto changes nothing: no listening to the network", async () => {
     gate = await storingGate();
-    const openedFirst = await launch(gate);
     const before = await signedInPage();
+    const driver = playwrightDriver(before);
+    const preparedFirst = await prepareChecks(VisionGate.fromEnvironment({ DELTAQA_API_KEY: "dqa_test", DELTAQA_SERVER_URL: gate.url }), driver, {
+      testKey: "shop",
+      testName: "Shop",
+      commit: "a1b2c3d",
+      branch: "main",
+    });
     await shopPage(before);
-    await openedFirst.check(playwrightDriver(before), "Shop");
+    await preparedFirst.check(driver, "Shop");
     const openedBefore = checkOf(gate);
     gate.received.length = 0;
 
     const after = await shopPage(await signedInPage());
-    await (await launch(gate)).check(playwrightDriver(after), "Shop");
+    await checkPage(gate, after, "Shop");
 
     expect(byUrl(checkOf(gate).resources)).toEqual(byUrl(openedBefore.resources));
   });
@@ -350,7 +355,7 @@ describe("the resources of a check — read from the page, sent once", () => {
     gate = await storingGate();
     const page = await shopPage(await signedInPage(), "/untyped");
 
-    await (await launch(gate)).check(playwrightDriver(page), "Untyped");
+    await checkPage(gate, page, "Untyped");
 
     const cited = new Map(checkOf(gate).resources.map((resource) => [resource.url, resource.contentType]));
     expect(cited.get(`${shop.url}/img/untyped.png`)).toBe("image/png"); // what Chromium's resource tree says it used
@@ -375,7 +380,7 @@ describe("the resources of a check — read from the page, sent once", () => {
     gate = await storingGate();
     const page = await shopPage(await signedInPage(), "/unreachable");
 
-    const sent = await (await launch(gate)).check(playwrightDriver(page), "Unreachable");
+    const sent = await checkPage(gate, page, "Unreachable");
 
     expect([...sent.unreachableResources].sort()).toEqual([`${closed.url}/gone.png`, "http://delta-qa-dead-domain.invalid/gone.png"].sort());
     expect(checkOf(gate).resources.map((resource) => resource.url)).toEqual([`${shop.url}/img/logo.png`]);
@@ -712,7 +717,7 @@ const message = (width: number, height: number) =>
   '<text x="50%" y="50%" fill="#c8c8c8" font-family="system-ui,-apple-system,sans-serif" font-size="13" font-weight="600" ' +
   'text-anchor="middle" dominant-baseline="middle">Animated image not supported by Delta-QA</text></svg>';
 
-describe("an animated image — frozen before it leaves, so that every launch compares the same page", () => {
+describe("an animated image — frozen before it leaves, so that every check compares the same page", () => {
   it("leaves as the still image at its size, typed SVG, its hash that of the still image; a still image leaves as it is", async () => {
     shop.files.set("/img/spinner.gif", { type: "image/gif", body: gif(2, 30, 20), headers: CACHED });
     shop.files.set("/img/still.gif", { type: "image/gif", body: gif(1, 30, 20), headers: CACHED });
@@ -726,7 +731,7 @@ describe("an animated image — frozen before it leaves, so that every launch co
     gate = await storingGate();
     const page = await shopPage(await signedInPage(), "/animated");
 
-    await (await launch(gate)).check(playwrightDriver(page), "Animated");
+    await checkPage(gate, page, "Animated");
 
     const cited = new Map(checkOf(gate).resources.map((resource) => [resource.url, resource]));
     expect(cited.get(`${shop.url}/img/spinner.gif`)).toMatchObject({ contentType: "image/svg+xml", sha256: sha256Hex(Buffer.from(message(30, 20))) });

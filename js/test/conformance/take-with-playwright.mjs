@@ -8,7 +8,7 @@ import { createRequire } from "node:module";
 const sdk = new URL("../../", import.meta.url);
 const { chromium } = createRequire(new URL("package.json", sdk))("@playwright/test");
 const { playwrightDriver } = await import(new URL("dist/esm/adapters/playwright/driver.js", sdk).href);
-const { takePage } = await import(new URL("dist/esm/core/launch.js", sdk).href);
+const { takePage } = await import(new URL("dist/esm/core/check.js", sdk).href);
 
 const [url, width, height, typed, ignored] = process.argv.slice(2);
 const browser = await chromium.launch({ channel: "chrome" });

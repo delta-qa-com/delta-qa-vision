@@ -2,10 +2,10 @@ import { readFileSync } from "node:fs";
 import { playwrightDriver } from "../../src/adapters/playwright/driver.js";
 import { chromium, type Browser, type Page } from "@playwright/test";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import type { CheckRequest } from "../../src/core/contract.js";
+import type { SendCheckRequest } from "../../src/core/contract.js";
 import { VisionGate } from "../../src/core/gate.js";
 import { PageNavigatedError } from "../../src/core/errors.js";
-import { OpenedLaunch, takePage } from "../../src/core/launch.js";
+import { sendCheck as sendCheckOf, takePage } from "../../src/core/check.js";
 import { takeSnapshot } from "../../src/core/snapshot.js";
 import { routes, startGate, type LocalGate } from "../gate-server.js";
 import { startSite, type LocalSite } from "../page-server.js";
@@ -105,17 +105,20 @@ async function witnessAfterGestures(): Promise<Page> {
 }
 
 /** Sends one check of the witness page to a local gate, and returns what the gate received. */
-async function sendCheck(page: Page): Promise<CheckRequest> {
-  gate = await startGate(
-    routes({ "POST /api/vision/v1/launches/cmp-1/checks": () => ({ status: 201, body: { step: 1 } }) }),
-  );
-  const launch = new OpenedLaunch(VisionGate.fromEnvironment({ DELTAQA_API_KEY: "dqa_test", DELTAQA_SERVER_URL: gate.url }), {
-    launchId: "cmp-1",
-    isNew: true,
-  });
-  const sent = await launch.check(playwrightDriver(page), "Cart");
-  expect(sent).toEqual({ step: 1, sentResources: 0, unreadableCanvases: [], unreachableResources: [] });
-  return gate.received[0]?.body as CheckRequest;
+async function sendCheck(page: Page): Promise<SendCheckRequest> {
+  const answer = { checkId: "chk-1", isNew: true, comparisonUrl: "https://app.delta-qa.example/comparisons/chk-1" };
+  gate = await startGate(routes({ "POST /api/vision/v1/checks": () => ({ status: 201, body: answer }) }));
+  const gateOf = VisionGate.fromEnvironment({ DELTAQA_API_KEY: "dqa_test", DELTAQA_SERVER_URL: gate.url });
+  const box = {
+    testKey: "witness",
+    testName: "Witness",
+    commit: "a1b2c3d",
+    branch: "main",
+    environment: { browser: "CHROMIUM", width: 1280, height: 720, language: "en-US", timezone: "UTC", colorScheme: "LIGHT" },
+  } as const;
+  const sent = await sendCheckOf(gateOf, box, await takePage(playwrightDriver(page)), "Cart");
+  expect(sent).toEqual({ ...answer, unreadableCanvases: [], unreachableResources: [] });
+  return gate.received[0]?.body as SendCheckRequest;
 }
 
 describe("a check sends the page as the test sees it", () => {

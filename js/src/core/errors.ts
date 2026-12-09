@@ -1,5 +1,3 @@
-import type { LaunchResult } from "./contract.js";
-
 /**
  * The environment does not let the SDK reach Delta-QA: a variable is missing or wrong.
  *
@@ -44,57 +42,29 @@ export class DeltaQaUnreachableError extends Error {
 }
 
 /**
- * The wait for the result of a closed launch ran out: Delta-QA still compares it, or did not answer a
- * reading. The launch keeps running on Delta-QA; its comparison opens there.
+ * The wait for the result of a commit ran out: Delta-QA still compares one of its checks, or did not
+ * answer the last reading within the wait. The checks keep being compared on Delta-QA.
  */
-export class LaunchResultTimeoutError extends Error {
-  override readonly name = "LaunchResultTimeoutError";
+export class CommitWaitTimeoutError extends Error {
+  override readonly name = "CommitWaitTimeoutError";
 
   /**
-   * @param launchId the launch waited for
+   * @param commit the commit waited for
    * @param timeoutMs the bound of the wait
-   * @param lastResult the result as last read — absent when no reading was answered
-   * @param unanswered whether the wait ran out on a reading Delta-QA did not answer — never a result it read
+   * @param lastStatus the status as last read — absent when no reading was answered
    */
   constructor(
-    readonly launchId: string,
+    readonly commit: string,
     readonly timeoutMs: number,
-    readonly lastResult: LaunchResult | undefined,
-    readonly unanswered: boolean,
+    readonly lastStatus: string | undefined,
     options?: ErrorOptions,
   ) {
     super(
-      unanswered || lastResult === undefined
-        ? `Launch ${launchId}: Delta-QA did not answer the reading of its result within the ${timeoutMs} ms of the wait (timeoutMs)` +
-            (lastResult ? `; it last read ${lastResult.result}: ${lastResult.comparisonUrl}` : "")
-        : `Launch ${launchId} is still ${lastResult.result} after the ${timeoutMs} ms of the wait for its result (timeoutMs); ` +
-            `Delta-QA keeps comparing it: ${lastResult.comparisonUrl}`,
+      lastStatus === undefined
+        ? `Commit ${commit}: Delta-QA did not answer the reading of its result within the ${timeoutMs / 1000} s of the wait (--timeout)`
+        : `Commit ${commit} is still ${lastStatus} after the ${timeoutMs / 1000} s of the wait (--timeout): Delta-QA keeps comparing its checks`,
       options,
     );
-  }
-}
-
-/**
- * Every attempt of one reading of the result of a closed launch failed — no answer within its bound, a
- * network error, or an answer 5xx —, before the wait ran out: `cause` is the last failure. The launch
- * keeps running on Delta-QA.
- */
-export class LaunchResultUnreadableError extends Error {
-  override readonly name = "LaunchResultUnreadableError";
-
-  /**
-   * @param launchId the launch whose result was read
-   * @param attempts how many attempts failed in a row
-   * @param url the address read
-   * @param cause the failure of the last attempt
-   */
-  constructor(
-    readonly launchId: string,
-    readonly attempts: number,
-    readonly url: string,
-    cause: Error,
-  ) {
-    super(`Launch ${launchId}: the ${attempts} attempts to read its result failed (GET ${url}); the last: ${cause.message}`, { cause });
   }
 }
 

@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "delta-qa-vision"
 version = "0.0.0"
-description = "Delta-QA Vision SDK: a Selenium or Playwright test sends its pages to Delta-QA and reads the verdict"
+description = "Delta-QA Vision SDK: a Selenium or Playwright test sends its pages to Delta-QA"
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]

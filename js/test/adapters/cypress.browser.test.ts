@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { playwrightDriver } from "../../src/adapters/playwright/driver.js";
 import { requireCypressBrowser } from "../../src/adapters/cypress/driver.js";
 import { UnsupportedBrowserError } from "../../src/core/errors.js";
-import { takePage } from "../../src/core/launch.js";
+import { takePage } from "../../src/core/check.js";
 import { startSite, type LocalSite } from "../page-server.js";
 import { startDeltaQa, type LocalDeltaQa } from "../vision/local-delta-qa.js";
 
@@ -74,13 +74,12 @@ describe.runIf(withChrome)("the same page taken by Cypress and by Playwright, in
       throw new Error(`cypress run failed:\n${error.stdout ?? String(error)}`);
     });
 
-    const [launch] = deltaQa.launches;
-    expect(launch?.closed).toBe(true);
-    const [check] = launch?.checks ?? [];
-    expect(check).toBeDefined();
+    const check = deltaQa.checks[0]?.request;
+    expect(deltaQa.checks).toHaveLength(1);
+    expect(check).toMatchObject({ testKey: "shop", name: "Shop", commit: "c0ffee", branch: "main" });
     const browser = await chromium.launch({ channel: "chrome" });
     try {
-      const environment = launch!.request.environment;
+      const environment = check!.environment;
       const page = await (await browser.newContext({ viewport: { width: environment.width, height: environment.height } })).newPage();
       await page.goto(`${shop.url}/shop`, { waitUntil: "load" });
       await page.locator("#name").fill("Ada");

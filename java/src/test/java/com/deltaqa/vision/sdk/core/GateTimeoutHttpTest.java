@@ -8,6 +8,7 @@ import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.time.Duration;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
@@ -36,10 +37,10 @@ class GateTimeoutHttpTest {
         });
         server.start();
         try {
-            VisionGate gate = new VisionGate("http://127.0.0.1:" + server.getAddress().getPort(), "dqa_test");
+            VisionGate gate = new VisionGate("http://127.0.0.1:" + server.getAddress().getPort(), "dqa_test", Duration.ofMillis(500));
             long start = System.nanoTime();
 
-            assertThatThrownBy(() -> gate.readLaunch("l1", Duration.ofMillis(500)))
+            assertThatThrownBy(() -> gate.sendCheck(Map.of("name", "Cart")))
                     .isInstanceOf(DeltaQaUnreachableException.class).hasMessageContaining("whole within");
 
             assertThat(TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - start)).isLessThan(5);

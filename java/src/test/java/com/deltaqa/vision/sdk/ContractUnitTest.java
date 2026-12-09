@@ -45,8 +45,7 @@ class ContractUnitTest {
     @DisplayName("the routes the gate calls are those of openapi/v1.yaml, with their methods")
     void theRoutesAreTheContracts() throws IOException {
         JsonNode paths = yaml().path("paths");
-        for (List<String> route : List.of(List.of("post", "/launches"), List.of("get", "/launches/{launchId}"), List.of("post", "/launches/{launchId}/checks"),
-                List.of("post", "/launches/{launchId}/close"), List.of("post", "/resources/missing"), List.of("put", "/resources/{sha256}"))) {
+        for (List<String> route : List.of(List.of("post", "/checks"), List.of("post", "/resources/missing"), List.of("put", "/resources/{sha256}"))) {
             assertThat(paths.path(route.get(1)).has(route.get(0))).as(route.toString()).isTrue();
         }
     }
@@ -55,12 +54,20 @@ class ContractUnitTest {
     @DisplayName("the fields the SDK sends are those of the schemas, their required ones included")
     void theFieldsAreTheSchemas() throws IOException {
         JsonNode schemas = yaml().path("components").path("schemas");
-        assertFields(schemas.path("OpenLaunchRequest"), Set.of("appName", "testKey", "testName", "commit", "tag", "branch", "baseBranch", "environment"),
-                Set.of("browser"));
+        assertFields(schemas.path("SendCheckRequest"), Set.of("appName", "testKey", "testName", "environment", "commit", "tag", "branch", "baseBranch",
+                "name", "url", "title", "html", "engineStyles", "resources", "zones"), Set.of("browser"));
         assertFields(schemas.path("Environment"), Set.of("browser", "width", "height", "language", "timezone", "colorScheme"), Set.of());
-        assertFields(schemas.path("CheckRequest"), Set.of("name", "url", "title", "html", "engineStyles", "resources", "zones"), Set.of());
         assertFields(schemas.path("CitedResource"), Set.of("url", "method", "requestBodyHash", "status", "contentType", "sha256"), Set.of());
         assertFields(schemas.path("DeclareResourcesRequest"), Set.of("sha256"), Set.of());
+    }
+
+    @Test
+    @DisplayName("the fields the SDK reads of a check sent are required by its answer, SentCheck")
+    void theFieldsReadAreTheAnswers() throws IOException {
+        JsonNode sentCheck = yaml().path("components").path("schemas").path("SentCheck");
+        Set<String> required = new HashSet<>();
+        sentCheck.path("required").forEach(field -> required.add(field.asString()));
+        assertThat(required).contains("checkId", "isNew", "comparisonUrl");
     }
 
     @Test

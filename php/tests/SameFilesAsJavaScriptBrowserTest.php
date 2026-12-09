@@ -86,13 +86,12 @@ final class SameFilesAsJavaScriptBrowserTest extends TestCase
         self::$driver->executeScript("document.getElementById('name').value = 'Ada'");
 
         $vision = Vision::open(self::$driver, new VisionSettings(id: 'shop', name: 'Shop', commit: 'c0ffee', branch: 'main'), self::env());
-        $vision->check('Shop', new CheckSettings(ignore: ['#now']));
-        $results = $vision->close();
+        $sent = $vision->check('Shop', new CheckSettings(ignore: ['#now']))->sizes;
 
-        self::assertSame(['NEW'], array_map(static fn ($launch) => $launch->result, $results->launches));
-        $opened = self::only('POST', '/api/vision/v1/launches')['environment'];
-        $check = self::only('POST', '/api/vision/v1/launches/l1/checks');
-        $reference = self::takenByJavaScript($opened['width'], $opened['height']);
+        self::assertSame([['k1', true]], array_map(static fn ($size) => [$size->checkId, $size->isNew], $sent));
+        $check = self::only('POST', '/api/vision/v1/checks');
+        self::assertSame(['shop', 'Shop', 'c0ffee', 'main', 'Shop'], [$check['testKey'], $check['testName'], $check['commit'], $check['branch'], $check['name']]);
+        $reference = self::takenByJavaScript($check['environment']['width'], $check['environment']['height']);
         self::assertSame($reference['html'], $check['html']);
         self::assertSame(self::identified($reference['resources']), self::identified($check['resources']));
         self::assertEquals($reference['zones'], $check['zones']);
@@ -102,12 +101,25 @@ final class SameFilesAsJavaScriptBrowserTest extends TestCase
         self::assertCount(7, $check['resources']);
     }
 
+    public function testANameSentAgainInTheTestIsSentASecondTimeWithoutAnError(): void
+    {
+        self::$driver->get(self::$shop);
+        $vision = Vision::open(self::$driver, new VisionSettings(id: 'shop', name: 'Shop', commit: 'c0ffee', branch: 'main'), self::env());
+
+        $vision->check('Shop');
+        $again = $vision->check('Shop');
+
+        self::assertSame('Shop', $again->name);
+        self::assertSame(['Shop', 'Shop'], array_map(static fn (array $check): string => $check['name'], self::all('POST', '/api/vision/v1/checks')));
+    }
+
     public function testACheckFromAFrameIsRefusedNamingHowToComeBack(): void
     {
         self::$driver->get(self::$shop);
+        $vision = Vision::open(self::$driver, new VisionSettings(id: 'frame', name: 'Frame', commit: 'c0ffee', branch: 'main'), self::env());
         self::$driver->switchTo()->frame(0);
         try {
-            Vision::open(self::$driver, new VisionSettings(id: 'frame', name: 'Frame', commit: 'c0ffee', branch: 'main'), self::env());
+            $vision->check('Frame');
             self::fail('a check from a frame');
         } catch (\LogicException $refused) {
             self::assertStringContainsString('check from the top document', $refused->getMessage());
@@ -116,9 +128,10 @@ final class SameFilesAsJavaScriptBrowserTest extends TestCase
         }
     }
 
+    /** The build as a whole, never one of its files: a file renamed by the JavaScript SDK fails the script loudly, it never skips the test. */
     private static function plays(): bool
     {
-        return is_dir('/Applications/Google Chrome.app') && is_file(self::JS_SDK . '/dist/esm/core/launch.js') && is_file((string) getenv('WEBDRIVER_CHROME_DRIVER'));
+        return is_dir('/Applications/Google Chrome.app') && is_dir(self::JS_SDK . '/dist/esm') && is_file((string) getenv('WEBDRIVER_CHROME_DRIVER'));
     }
 
     /** @return array<string, string> */
@@ -181,10 +194,17 @@ final class SameFilesAsJavaScriptBrowserTest extends TestCase
     /** @return array<string, mixed> */
     private static function only(string $method, string $path): array
     {
+        $matching = self::all($method, $path);
+        self::assertCount(1, $matching, "$method $path");
+        return $matching[0];
+    }
+
+    /** @return list<array<string, mixed>> The bodies of the requests the gate received on this route, in their order. */
+    private static function all(string $method, string $path): array
+    {
         $lines = array_filter(explode("\n", (string) file_get_contents(self::$log)));
         $matching = array_values(array_filter(array_map(static fn (string $line): array => json_decode($line, true), $lines),
             static fn (array $received): bool => $received[0] === $method && $received[1] === $path));
-        self::assertCount(1, $matching, "$method $path");
-        return json_decode(base64_decode($matching[0][2], true), true);
+        return array_map(static fn (array $received): array => json_decode(base64_decode($received[2], true), true), $matching);
     }
 }

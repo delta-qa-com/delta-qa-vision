@@ -1,6 +1,6 @@
 # Delta-QA Vision for .NET
 
-Delta-QA's visual regression SDK for Selenium and Playwright. A test sends its pages to Delta-QA, which compares each of them with the reference of the test in the same environment. Delta-QA is artificial sight: it compares the way a human eye would. A pixel-by-pixel comparison flags differences no one can see — false positives — and misses changes a person notices — false negatives. Delta-QA reports only the differences a person can see, and decides the result.
+Delta-QA's visual regression SDK for Selenium and Playwright. A test sends its pages to Delta-QA, each as a check, which Delta-QA compares with the check of the same name of the reference of the test in the same environment. Delta-QA is artificial sight: it compares the way a human eye would. A pixel-by-pixel comparison flags differences no one can see — false positives — and misses changes a person notices — false negatives. Delta-QA reports only the differences a person can see, and decides the result.
 
 ## Requirements
 
@@ -43,12 +43,11 @@ driver.Navigate().GoToUrl("https://shop.example/cart");
 vision.Check("Cart");
 driver.FindElement(By.Id("pay")).Click();
 vision.Check("Payment", new CheckSettings { Ignore = ["#now", By.Id("advert")] });
-VisionResults results = vision.Close(); // throws VisionTestFailedException when Delta-QA decides UNRESOLVED, REJECTED or FAILED
 
 static string? NullIfEmpty(string? value) => string.IsNullOrEmpty(value) ? null : value;
 ```
 
-Call `Close()` at the end of the test, never in a `finally` or a `Dispose`: it waits for the verdict, and a failure there would hide the test's own error. A test that already failed leaves its launches open; Delta-QA closes them after a delay. `VisionTest` is therefore not disposable.
+Each `Check` sends the page at once; there is nothing to close. Delta-QA compares each check while the tests go on: the result is read once, by the last step of the CI (see [The last step of the CI](#the-last-step-of-the-ci)).
 
 `VisionSettings` takes the id, the name, the commit and the branch; the rest are init properties. `Sizes` is a list of `new Size(width, height)`:
 
@@ -58,16 +57,16 @@ Call `Close()` at the end of the test, never in a `finally` or a `Dispose`: it w
 | `Name` | The name Delta-QA shows the test under |
 | `Commit` | **Required**: the git commit tested, its hash as the CI gives it |
 | `Tag` | The git tag of the commit, shown beside it; `null` when the commit has none — the common case |
-| `Branch` | **Required**: the branch of the launch, as the CI gives it; never `null` — the build of a tag or a detached commit names the branch it is built for |
+| `Branch` | **Required**: the branch of the checks, as the CI gives it; never `null` — the build of a tag or a detached commit names the branch it is built for |
 | `BaseBranch` | The branch whose reference is used while the branch has none — the target of a pull or merge request; `null` without one. Equal to the branch, it is not sent |
 | `App` | The application of the test, a label; optional |
-| `Sizes` | The sizes the page is taken at: one launch per size, the page resized in the test's browser at each check and given back its size, its resources sent once; without it, the page's own size |
+| `Sizes` | The sizes the page is taken at: one check per size, the page resized in the test's browser at each check and given back its size, its resources sent once; without it, the page's own size |
 
-A setting given as an empty text is refused when the test opens, and nothing is sent.
+A setting given as an empty text is refused when the settings are built, and nothing is sent.
 
 ## Playwright
 
-Add `DeltaQa.Vision.Playwright`. `PlaywrightVision.OpenAsync(page, settings)` opens a test on a Playwright `IPage`; its `CheckAsync` and `CloseAsync` are `Check` and `Close`, awaited. The settings, the checks, the verdict and the errors are those of Selenium, described below. Run the browser as Chrome, Chromium or Edge — `Channel = "chrome"` takes the installed Google Chrome.
+Add `DeltaQa.Vision.Playwright`. `PlaywrightVision.OpenAsync(page, settings)` opens a test on a Playwright `IPage`; its `CheckAsync` is `Check`, awaited. The settings, the checks and the errors are those of Selenium, described below. Run the browser as Chrome, Chromium or Edge — `Channel = "chrome"` takes the installed Google Chrome.
 
 ```csharp
 using DeltaQa.Vision;
@@ -90,14 +89,13 @@ public class CartTest
         await vision.CheckAsync("Cart", new CheckSettings { Ignore = ["#now", page.GetByTestId("advert")] });
         await page.ClickAsync("#pay");
         await vision.CheckAsync("Payment", new CheckSettings { Region = page.Locator("main") });
-        await vision.CloseAsync(); // throws VisionTestFailedException when Delta-QA decides UNRESOLVED, REJECTED or FAILED
     }
 
     private static string? NullIfEmpty(string? value) => string.IsNullOrEmpty(value) ? null : value;
 }
 ```
 
-With xUnit, the same body goes in a `[Fact] public async Task`. As on Selenium, await `CloseAsync()` at the end of the test, never in a `finally` or a `DisposeAsync`: `PlaywrightVisionTest` is not disposable.
+With xUnit, the same body goes in a `[Fact] public async Task`. As on Selenium, there is nothing to close.
 
 A zone on Playwright is a CSS selector (a `string`), an `ILocator` or an `IElementHandle` of the page of the test. A locator finds its elements when the check is taken: every element it finds is one zone. A locator or an element of another page is refused.
 
@@ -133,7 +131,7 @@ On Selenium, a check is taken from the top document of the page: switch back out
 
 ## Checks and zones
 
-`check(name)` sends the page as the test sees it now — the live DOM, the state of its fields, its web components and its frames, and the files it uses. Every check of a test has its own name: a name already taken is refused, and nothing is sent.
+`Check(name)` sends the page as the test sees it now — the live DOM, the state of its fields, its web components and its frames, and the files it uses. The name is required: it alone pairs a check with the check of the same name in the reference, so keep it stable across runs. A check sent again under the same commit, test, environment and name replaces the former one.
 
 A check can leave **zones** out of the comparison (`Ignore`: a clock, an advert) or compare **one zone alone** (`Region`). An element to ignore inside a line of text, such as a date in a sentence, is ignored with the block that carries its line. A zone is a CSS selector (a `string`), a `By` or an `IWebElement` on Selenium; a CSS selector, an `ILocator` or an `IElementHandle` on Playwright. Every element a zone designates is one zone; a zone that designates none fails the check, and nothing is sent.
 
@@ -141,35 +139,62 @@ A check can leave **zones** out of the comparison (`Ignore`: a clock, an advert)
 vision.Check("Cart", new CheckSettings { Ignore = ["#now"], Region = "main" });
 ```
 
-## The verdict
+## The last step of the CI
 
-`Close()` closes every launch of the test and waits for Delta-QA's result (at most 15 minutes):
+Once every test of the commit has run — on every machine —, a last step of the CI waits for the result of the commit and fails the pipeline when a difference awaits a judgment:
 
-| Result | The test |
+```bash
+npx @delta-qa/vision wait --commit <sha>
+```
+
+The command is the same whatever the language of your tests: it needs Node.js 22 or later on the machine of that step. The commit is `--commit`, else the variable `DELTAQA_COMMIT` — the same text the tests gave as `commit`. It reads `DELTAQA_API_KEY` and `DELTAQA_SERVER_URL` as the SDK does.
+
+It asks Delta-QA every 5 seconds while a check of the commit is still compared, 30 minutes at most (`--timeout <seconds>` to change it). Then it prints one line per check — its result, its test, its name, its size and the link of its comparison —, the checks not rendered — those the reference holds that the commit did not send: a test that stopped before its end, a check renamed —, then the status of the commit, and exits:
+
+| Exit code | When |
 |---|---|
-| `NEW` | Passes: a new test, without a reference — a new test never fails; a person poses its reference in Delta-QA |
-| `PASSED` | Passes: the same pages as the reference |
-| `UNRESOLVED` | Fails: a difference waits for a person's judgment — the message gives the link of the commit in Delta-QA |
-| `REJECTED` | Fails: a difference was judged a bug |
-| `FAILED` | Fails: Delta-QA could not compare the pages |
+| `0` | `PASSED` — no difference — or `NEW` — every check new, without a reference yet: a person poses it in Delta-QA |
+| `1` | `UNRESOLVED` (a difference to judge), `REJECTED` (a difference judged a bug) or `FAILED` (Delta-QA could not compare); or no check was received for the commit |
+| `2` | The command was misused, a variable is missing or wrong, the wait ran out, or Delta-QA could not be read — the message says which |
 
-A second call to `Close()` gives the same results, or the same failure, without asking Delta-QA again.
+A check not rendered never fails the commit: it is shown, for a person to see what is missing.
+
+```yaml
+# GitLab CI: a job of the last stage
+vision-result:
+  stage: .post
+  image: node:22
+  script: npx @delta-qa/vision wait --commit "$CI_COMMIT_SHA"
+```
+
+```yaml
+# GitHub Actions: a job that needs the jobs of the tests
+vision-result:
+  needs: [e2e]
+  runs-on: ubuntu-latest
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+    - run: npx @delta-qa/vision wait --commit "$GITHUB_SHA"
+      env:
+        DELTAQA_API_KEY: ${{ secrets.DELTAQA_API_KEY }}
+```
+
+Each `SentCheck` returned by `Check` gives the address of its comparison in Delta-QA (`ComparisonUrl`) and whether it is new (`IsNew`).
 
 ## Errors
 
 | Error | When |
 |---|---|
 | `DeltaQaConfigurationException` | A variable is missing or wrong; the error names it |
-| `DeltaQaApiException` | Delta-QA refused a request: its code names the cause (e.g. `API_KEY_INVALID`, `INSUFFICIENT_ROLE`, `LAUNCH_CLOSED`, `PLAN_LIMIT_REACHED` when the workspace has used the checkpoints its offer allows this month), its ticket names the occurrence — quote it to the support |
+| `DeltaQaApiException` | Delta-QA refused a request: its code names the cause (e.g. `API_KEY_INVALID`, `INSUFFICIENT_ROLE`, `PLAN_LIMIT_REACHED` when the workspace has used the checkpoints its offer allows this month), its ticket names the occurrence — quote it to the support |
 | `DeltaQaUnreachableException` | No answer came from the server; the cause says what the network said |
-| `UnsupportedBrowserException` | The browser is not Chrome, Chromium or Edge; nothing is opened |
+| `UnsupportedBrowserException` | The browser is not Chrome, Chromium or Edge; nothing is sent |
 | `UnsupportedDensityException` | The page is shown at a device pixel ratio other than 1 |
-| `DuplicateCheckNameException` | `check` was given a name already taken in the test; nothing is sent |
-| `ZoneNotFoundException` | A zone of `check` matches no element of the page; the error names it, and nothing is sent |
+| `ZoneNotFoundException` | A zone of `Check` matches no element of the page; the error names it, and nothing is sent |
 | `ResourceUnreadableException` | A file the page cites could not be read; the error names its address |
 | `ResourceTooLargeException` | A file the page cites is larger than Delta-QA admits; the check is not sent |
-| `LaunchResultTimeoutException` | The wait for a result ran out; the launch keeps running on Delta-QA, and the message gives the address of its comparison |
-| `VisionTestFailedException` | Delta-QA decided a launch `UNRESOLVED`, `REJECTED` or `FAILED`: the results give each launch, its comparison, and the link of the commit |
 
 
 ## Your data

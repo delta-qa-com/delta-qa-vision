@@ -54,14 +54,24 @@ public final class VisionGate {
     private static final String KEY_SHOWN_AS = "[API key]";
     private static final Pattern HEADER_SAFE = Pattern.compile("^[\\x21-\\x7e]+$");
 
+    /** The bound of one call, its answer whole included. */
+    static final Duration CALL_TIMEOUT = Duration.ofMinutes(5);
+
     private final String serverUrl;
     private final String apiKey;
+    private final Duration timeout;
     /** One client for every gate: a client per test would leave its selector thread behind each time. */
     private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(30)).build();
 
     public VisionGate(String serverUrl, String apiKey) {
+        this(serverUrl, apiKey, CALL_TIMEOUT);
+    }
+
+    /** A gate whose every call is bounded by {@code timeout}, its answer whole included. */
+    VisionGate(String serverUrl, String apiKey, Duration timeout) {
         this.serverUrl = serverUrl;
         this.apiKey = apiKey;
+        this.timeout = timeout;
     }
 
     /**
@@ -112,11 +122,6 @@ public final class VisionGate {
         return serverUrl;
     }
 
-    /** {@code POST /launches}: opens a launch of a Vision test, in an environment, under a branch. */
-    public JsonNode openLaunch(Map<String, Object> request) {
-        return json(call("POST", "/launches", jsonOf(request), "application/json", null));
-    }
-
     /** {@code POST /resources/missing}: the hashes declared that the workspace lacks, in the order declared. */
     public List<String> declareResources(List<String> sha256) {
         JsonNode missing = json(call("POST", "/resources/missing", jsonOf(Map.of("sha256", sha256)), "application/json", null)).path("sha256");
@@ -128,26 +133,12 @@ public final class VisionGate {
         call("PUT", "/resources/" + encoded(sha256), bytes, contentType, "the resource " + url);
     }
 
-    /** {@code POST /launches/{launchId}/checks}: a page becomes a step of the launch. */
-    public JsonNode addCheck(String launchId, Map<String, Object> request) {
-        return json(call("POST", "/launches/" + encoded(launchId) + "/checks", jsonOf(request), "application/json", null));
-    }
-
-    /** {@code POST /launches/{launchId}/close}: Delta-QA compares the launch in the background. */
-    public void closeLaunch(String launchId) {
-        call("POST", "/launches/" + encoded(launchId) + "/close", null, null, null);
-    }
-
-    /** {@code GET /launches/{launchId}}: the result of the launch, as Delta-QA decides it. */
-    public JsonNode readLaunch(String launchId, Duration timeout) {
-        return json(call("GET", "/launches/" + encoded(launchId), null, null, null, timeout));
+    /** {@code POST /checks}: a page of a Vision test, compared by Delta-QA in the background. */
+    public JsonNode sendCheck(Map<String, Object> request) {
+        return json(call("POST", "/checks", jsonOf(request), "application/json", null));
     }
 
     private Call call(String method, String path, byte[] body, String contentType, String subject) {
-        return call(method, path, body, contentType, subject, Duration.ofMinutes(5));
-    }
-
-    private Call call(String method, String path, byte[] body, String contentType, String subject, Duration timeout) {
         String url = serverUrl + API_PATH + path;
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(url))
                 .timeout(timeout)

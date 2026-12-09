@@ -1,6 +1,6 @@
 package com.deltaqa.vision.sdk;
 
-import com.deltaqa.vision.sdk.core.Launches;
+import com.deltaqa.vision.sdk.core.Checks;
 import com.deltaqa.vision.sdk.core.PageDriver;
 import com.deltaqa.vision.sdk.core.VisionGate;
 import com.deltaqa.vision.sdk.selenium.SeleniumPageDriver;
@@ -10,16 +10,15 @@ import org.openqa.selenium.WebDriver;
 
 /**
  * The Vision API of Delta-QA on the WebDriver of a Selenium test, in Chrome, Chromium or Edge: open a
- * Vision test on its page, check each page by its name, close it to read what Delta-QA decided. The
- * same capture script and the same steps as every SDK: the same files sent for the same page. The key
- * is read in {@code DELTAQA_API_KEY}; the server in
- * {@code DELTAQA_SERVER_URL}.
+ * Vision test on its page, then check each page by its name — each check is sent alone. The same
+ * capture script and the same steps as every SDK: the same files sent for the same page. The key is
+ * read in {@code DELTAQA_API_KEY}; the server in {@code DELTAQA_SERVER_URL}. The result of the commit
+ * is read by the last step of the CI, {@code npx @delta-qa/vision wait --commit <sha>}.
  *
  * <pre>{@code
- * try (VisionTest vision = Vision.open(driver, VisionSettings.of("cart", "Cart", System.getenv("GITHUB_SHA"), null, null, null))) {
- *     driver.get("https://shop.example/cart");
- *     vision.check("Cart", CheckSettings.ignore("time", By.id("advert")));
- * } // closed: fails the test when a difference awaits a judgment
+ * VisionTest vision = Vision.open(driver, VisionSettings.of("cart", "Cart", System.getenv("GITHUB_SHA"), null, "main", null));
+ * driver.get("https://shop.example/cart");
+ * vision.check("Cart", CheckSettings.ignore("time", By.id("advert")));
  * }</pre>
  */
 public final class Vision {
@@ -28,10 +27,11 @@ public final class Vision {
     }
 
     /**
-     * Opens a Vision test on the page of a Selenium test: one launch per size, in the environment read
-     * in the browser, at density 1, the only one. The test checks from the top document.
+     * Opens a Vision test on the page of a Selenium test: one check per size at each {@code check}, in
+     * the environment read in the browser, at density 1, the only one. Nothing is sent. The test checks
+     * from the top document.
      *
-     * @throws UnsupportedBrowserException when the browser is not Chrome, Chromium or Edge — no launch is opened
+     * @throws UnsupportedBrowserException when the browser is not Chrome, Chromium or Edge
      * @throws DeltaQaConfigurationException naming the variable to set
      */
     public static VisionTest open(WebDriver driver, VisionSettings settings) {
@@ -60,6 +60,6 @@ public final class Vision {
         if (settings.baseBranch() != null) {
             request.put("baseBranch", settings.baseBranch());
         }
-        return new VisionTest(page, Launches.open(gate, page, request, settings.sizes()), settings.name(), settings.commit());
+        return new VisionTest(page, Checks.of(gate, page, request, settings.sizes()));
     }
 }

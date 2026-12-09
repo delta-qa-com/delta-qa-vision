@@ -21,8 +21,7 @@ from importlib import resources as package_files
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, TypeVar
 
 from ._gate import VisionGate
-from .errors import (DeltaQaApiError, LaunchResultTimeoutError, ResourceTooLargeError, ResourceUnreadableError, UnsupportedBrowserError,
-                     UnsupportedDensityError, ZoneNotFoundError)
+from .errors import ResourceTooLargeError, ResourceUnreadableError, UnsupportedBrowserError, UnsupportedDensityError, ZoneNotFoundError
 
 _API = "DeltaQaCapture"
 _script: Optional[str] = None
@@ -277,7 +276,7 @@ def read_environment(driver) -> Dict[str, Any]:
     if read["devicePixelRatio"] != 1:
         raise UnsupportedDensityError(read["devicePixelRatio"])
     if not (read["width"] > 0 and read["height"] > 0 and read["language"] and read["timezone"]):
-        raise RuntimeError(f"The browser of the test gives no environment to open a launch in: {read}")
+        raise RuntimeError(f"The browser of the test gives no environment to take a check in: {read}")
     return {"browser": "CHROMIUM", "width": int(read["width"]), "height": int(read["height"]), "language": read["language"],
             "timezone": read["timezone"], "colorScheme": "DARK" if read["dark"] else "LIGHT"}
 
@@ -642,10 +641,7 @@ def cited(resource: ReadResource) -> Dict[str, Any]:
     return entry
 
 
-# --- The launches ------------------------------------------------------------------------------------------
-
-RESULT_TIMEOUT_S = 15 * 60
-POLL_INTERVAL_S = 2
+# --- The checks --------------------------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -658,19 +654,15 @@ class TakenPage:
 
 @dataclass(frozen=True)
 class SentCheck:
+    """A check Delta-QA received at one size: it compares it in the background, the comparison opens at comparison_url."""
+
     size: Size
-    step: int
+    check_id: str
+    is_new: bool
+    compared_to: Optional[Mapping[str, Any]]
+    comparison_url: str
     unreadable_canvases: List[str]
     unreachable_resources: List[str]
-
-
-@dataclass(frozen=True)
-class LaunchResult:
-    size: Size
-    launch_id: str
-    result: str
-    is_new: bool
-    comparison_url: str
 
 
 def take_page(driver, ignore: Sequence[Any], check: Sequence[Any], size: Optional[Size]) -> TakenPage:
@@ -681,32 +673,34 @@ def take_page(driver, ignore: Sequence[Any], check: Sequence[Any], size: Optiona
     return TakenPage(snapshot, resources, unreachable, zones)
 
 
-class Launches:
-    def __init__(self, gate: VisionGate, launches: List[Tuple[Size, str]], resizes: bool) -> None:
+class Checks:
+    """The checks of a Vision test: each one sent alone, one per size, with the test, its environment and its commit."""
+
+    def __init__(self, gate: VisionGate, test: Mapping[str, Any], environments: List[Tuple[Size, Dict[str, Any]]], resizes: bool) -> None:
         self.gate = gate
-        self.launches = launches
+        self.test = test
+        self.environments = environments
         self.resizes = resizes
 
     @classmethod
-    def open(cls, gate: VisionGate, driver, request: Mapping[str, Any], sizes: Optional[Sequence[Size]]) -> "Launches":
+    def of(cls, gate: VisionGate, driver, test: Mapping[str, Any], sizes: Optional[Sequence[Size]]) -> "Checks":
+        """Reads the environment in the browser of the test, once: every check of the test is filed under it. Nothing is sent."""
         if sizes is not None:
             _require_sizes(sizes)
         environment = read_environment(driver)
-        sent = dict(request)
-        if sent.get("baseBranch") is None or sent.get("baseBranch") == sent.get("branch"):
-            sent.pop("baseBranch", None)
-        launches = []
-        for size in sizes if sizes is not None else [Size(environment["width"], environment["height"])]:
-            opening = dict(sent, environment=dict(environment, width=size.width, height=size.height))
-            launches.append((size, gate.open_launch(opening)["launchId"]))
-        return cls(gate, launches, sizes is not None)
+        kept = dict(test)
+        if kept.get("baseBranch") is None or kept.get("baseBranch") == kept.get("branch"):
+            kept.pop("baseBranch", None)
+        environments = [(size, dict(environment, width=size.width, height=size.height))
+                        for size in (sizes if sizes is not None else [Size(environment["width"], environment["height"])])]
+        return cls(gate, kept, environments, sizes is not None)
 
     def check(self, driver, name: str, ignore: Sequence[Any], check: Sequence[Any]) -> List[SentCheck]:
         if self.resizes:
             before = driver.viewport()
             taken = []
             try:
-                for size, _ in self.launches:
+                for size, _ in self.environments:
                     driver.resize(size)
                     taken.append(take_page(driver, ignore, check, size))
             finally:
@@ -719,49 +713,16 @@ class Launches:
                 unique.setdefault(resource.sha256, resource)
         send_missing(self.gate, list(unique.values()))
         sent = []
-        for (size, launch_id), page in zip(self.launches, taken):
-            request: Dict[str, Any] = {"name": name, "url": page.snapshot.url, "title": page.snapshot.title, "html": page.snapshot.html,
-                                       "engineStyles": page.snapshot.engine_styles, "resources": [cited(r) for r in page.resources]}
+        for (size, environment), page in zip(self.environments, taken):
+            request: Dict[str, Any] = dict(self.test, environment=environment)
+            request.update(name=name, url=page.snapshot.url, title=page.snapshot.title, html=page.snapshot.html,
+                           engineStyles=page.snapshot.engine_styles, resources=[cited(r) for r in page.resources])
             if page.zones is not None:
                 request["zones"] = page.zones
-            added = self.gate.add_check(launch_id, request)
-            sent.append(SentCheck(size, int(added["step"]), page.snapshot.unreadable_canvases, page.unreachable))
+            received = self.gate.send_check(request)
+            sent.append(SentCheck(size, str(received["checkId"]), bool(received["isNew"]), received.get("comparedTo"), received["comparisonUrl"],
+                                  page.snapshot.unreadable_canvases, page.unreachable))
         return sent
-
-    def close(self) -> List[LaunchResult]:
-        for _, launch_id in self.launches:
-            try:
-                self.gate.close_launch(launch_id)
-            except DeltaQaApiError as refused:
-                if refused.code != "LAUNCH_CLOSED":
-                    raise
-                # Already closed by Delta-QA: its result is read the same way.
-        results = []
-        for size, launch_id in self.launches:
-            read = self._wait_for_result(launch_id)
-            results.append(LaunchResult(size, launch_id, read["result"], bool(read.get("isNew")), read["comparisonUrl"]))
-        return results
-
-    def _wait_for_result(self, launch_id: str) -> Dict[str, Any]:
-        deadline = time.monotonic() + RESULT_TIMEOUT_S
-        last = None
-        while True:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise LaunchResultTimeoutError(launch_id, RESULT_TIMEOUT_S, last)
-            read = self.gate.read_launch(launch_id, remaining)
-            last = read["result"]
-            if last != "RUNNING":
-                return read
-            time.sleep(min(POLL_INTERVAL_S, max(deadline - time.monotonic(), 0)))
-
-
-def commit_url(result: LaunchResult, commit: str) -> str:
-    suffix = f"/comparisons/{result.launch_id}"
-    if not result.comparison_url.endswith(suffix):
-        raise RuntimeError(f"Delta-QA gave launch {result.launch_id} the comparison address {result.comparison_url}, not <app>{suffix}: "
-                           f"the SDK cannot compose the link of commit {commit}")
-    return f"{result.comparison_url[:-len(suffix)]}/ci/commit/{urllib.parse.quote(commit, safe='')}"
 
 
 def _require_sizes(sizes: Sequence[Size]) -> None:
@@ -772,6 +733,5 @@ def _require_sizes(sizes: Sequence[Size]) -> None:
         if size.width <= 0 or size.height <= 0:
             raise ValueError(f"A size is two whole numbers of CSS points above 0, got {size}")
         if size in seen:
-            raise ValueError(f"The size {size} is declared twice: each size is one launch")
+            raise ValueError(f"The size {size} is declared twice: each size is one check of each name")
         seen.add(size)
-

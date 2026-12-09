@@ -27,17 +27,6 @@ module DeltaQa
     # Delta-QA could not be reached: no answer came, the network said why (its cause).
     class UnreachableError < StandardError; end
 
-    # The wait for the result of a closed launch ran out: Delta-QA still compares it; the launch keeps running there.
-    class LaunchResultTimeoutError < StandardError
-      attr_reader :launch_id
-
-      def initialize(launch_id, timeout_s, last_result)
-        last = last_result.nil? ? "" : " (last read: #{last_result})"
-        super("Delta-QA has not decided launch #{launch_id} within #{(timeout_s * 1000).to_i} ms#{last}: the launch keeps running on Delta-QA")
-        @launch_id = launch_id
-      end
-    end
-
     # A resource the page cites could not be read, for another reason than the network: nothing is sent.
     class ResourceUnreadableError < StandardError
       attr_reader :url
@@ -77,24 +66,6 @@ module DeltaQa
 
       def initialize(browser)
         super("Delta-QA Vision captures the page in Chrome, Chromium or Edge. This test runs in #{browser}: run it under Chrome.")
-      end
-    end
-
-    # A check of the Vision test already has this name: the name pairs a check with its reference. Nothing is taken.
-    class DuplicateCheckNameError < ArgumentError
-      def initialize(name)
-        super("The Vision test already has a check named #{name}: give each check of a test its own name")
-      end
-    end
-
-    # A launch of the Vision test was not passed: a difference awaits a judgment, or Delta-QA failed it.
-    class TestFailedError < StandardError
-      attr_reader :results
-
-      def initialize(results)
-        launches = results.launches.map { |launch| "#{launch.size} #{launch.result}" }.join(", ")
-        super("Delta-QA did not pass the Vision test #{results.test_name}: #{launches} — judge it in Delta-QA: #{results.commit_url}")
-        @results = results
       end
     end
 

@@ -152,7 +152,7 @@ public sealed class LeaksUnitTest
     /// A page of a top document and one frame. Each call of the capture script is recorded as "function document"; a call
     /// named in Failing throws its message.
     /// </summary>
-    private sealed class FakePage : IPageDriver
+    internal sealed class FakePage : IPageDriver
     {
         internal List<string> Calls { get; } = [];
 
@@ -190,7 +190,11 @@ public sealed class LeaksUnitTest
                 "note" => new JsonArray(),
                 "cited" => new JsonObject { ["urls"] = new JsonArray(), ["origin"] = "https://shop.example", ["url"] = "https://shop.example/" },
                 "headBytes" => JsonValue.Create(16),
-                "environment" => new JsonObject { ["userAgent"] = "Chrome/1", ["devicePixelRatio"] = 1 },
+                "environment" => new JsonObject
+                {
+                    ["userAgent"] = "Chrome/1", ["devicePixelRatio"] = 1.0, ["width"] = 1280.0, ["height"] = 720.0, ["language"] = "en-US",
+                    ["timezone"] = "Europe/Paris", ["dark"] = false,
+                },
                 _ => null,
             });
         }

@@ -17,6 +17,7 @@ API_KEY_VARIABLE = "DELTAQA_API_KEY"
 SERVER_URL_VARIABLE = "DELTAQA_SERVER_URL"
 SAAS_SERVER_URL = "https://api.delta-qa.com"
 _KEY_SHOWN_AS = "[API key]"
+_TIMEOUT_S = 300.0
 _HEADER_SAFE = re.compile(r"^[\x21-\x7e]+$")
 
 
@@ -57,33 +58,23 @@ class VisionGate:
     def __repr__(self) -> str:
         return f"VisionGate({self.server_url})"
 
-    def open_launch(self, request: Mapping[str, Any]) -> Dict[str, Any]:
-        return self._json(*self._call("POST", "/launches", _json_of(request), "application/json"))
-
     def declare_resources(self, sha256: List[str]) -> List[str]:
         return list(self._json(*self._call("POST", "/resources/missing", _json_of({"sha256": sha256}), "application/json"))["sha256"])
 
     def send_resource(self, sha256: str, content_type: str, data: bytes, url: str) -> None:
         self._call("PUT", f"/resources/{urllib.parse.quote(sha256, safe='')}", data, content_type, subject=f"the resource {url}")
 
-    def add_check(self, launch_id: str, request: Mapping[str, Any]) -> Dict[str, Any]:
-        return self._json(*self._call("POST", f"/launches/{urllib.parse.quote(launch_id, safe='')}/checks", _json_of(request), "application/json"))
+    def send_check(self, request: Mapping[str, Any]) -> Dict[str, Any]:
+        return self._json(*self._call("POST", "/checks", _json_of(request), "application/json", subject=f"the check {request['name']}"))
 
-    def close_launch(self, launch_id: str) -> None:
-        self._call("POST", f"/launches/{urllib.parse.quote(launch_id, safe='')}/close", None, None)
-
-    def read_launch(self, launch_id: str, timeout_s: float) -> Dict[str, Any]:
-        return self._json(*self._call("GET", f"/launches/{urllib.parse.quote(launch_id, safe='')}", None, None, timeout_s=timeout_s))
-
-    def _call(self, method: str, path: str, body: Optional[bytes], content_type: Optional[str], subject: Optional[str] = None,
-              timeout_s: float = 300.0):
+    def _call(self, method: str, path: str, body: Optional[bytes], content_type: Optional[str], subject: Optional[str] = None):
         url = f"{self.server_url}{API_PATH}{path}"
         request = urllib.request.Request(url, data=body, method=method,
                                          headers={"Accept": "application/json", "Authorization": f"Bearer {self.__api_key}"})
         if content_type is not None:
             request.add_header("Content-Type", content_type)
         try:
-            with urllib.request.urlopen(request, timeout=timeout_s) as response:
+            with urllib.request.urlopen(request, timeout=_TIMEOUT_S) as response:
                 status, text = response.status, response.read().decode("utf-8")
         except urllib.error.HTTPError as refused:
             with refused:
