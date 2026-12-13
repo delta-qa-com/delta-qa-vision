@@ -13,6 +13,15 @@ Delta-QA's visual regression SDKs. A test sends its pages to Delta-QA, which com
 
 Pages are taken in **Chrome, Chromium or Edge**. Each SDK reads its API key in `DELTAQA_API_KEY`.
 
+> [!TIP]
+> **Working with an AI agent?** Claude Code, Cursor and other MCP clients can create, replay and verify your Delta-QA scenarios. Add the server, then authorize the agent in your browser — no key to copy (an API key still serves an agent without a browser):
+>
+> ```bash
+> claude mcp add --transport http delta-qa https://app.delta-qa.com/api/mcp/v1
+> ```
+>
+> [How to connect an agent →](https://delta-qa.com/en/mcp-server/)
+
 ## Demos
 
 Each SDK has ready-to-run tests in the [GoodDeal practice tests](https://github.com/delta-qa-com/gooddeal-practice-tests/tree/main), against a free demo store, one folder per framework: four journeys, each with a Vision check at every step.
