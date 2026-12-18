@@ -13,11 +13,10 @@
   /* Magenta Diff: the signal colour. It guides the action (buttons, links) and marks a
      detected difference. */
   --brand-primary: #AD1457;       /* Magenta: buttons, logo, difference zones */
-  --brand-primary-top: #C2185B;   /* Top of the logo's gradient (down to --brand-primary) */
   --brand-primary-light: #D81B60; /* Hover of a button, difference text on a block */
   --brand-primary-dark: #880E4F;  /* Difference blocks, hover; magenta text on white */
   --brand-primary-pale: #3A1A2E;  /* Background of a difference card */
-  --brand-primary-text: #F06292;  /* Magenta text and links on Encre Nuit (5.5:1 on Nuit 900) */
+  --brand-primary-text: #F06292;  /* Magenta text, links and drawn differences on Encre Nuit (5.5:1 on Nuit 900) */
 
   /* Encre Nuit: backgrounds and surfaces, from the canvas (900) up. */
   --brand-night-900: #1A1B2E;     /* Main background (canvas) */

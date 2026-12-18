@@ -12,8 +12,6 @@
 .logo-anim-frame-stroke svg ellipse, .logo-anim-frame-stroke svg path { stroke-dasharray: 3000; stroke-dashoffset: 3000; }
 .la-stroke { fill: none; stroke: var(--brand-primary); stroke-width: 6; }
 .la-fill { fill: var(--brand-primary); }
-.la-top { stop-color: var(--brand-primary-top); }
-.la-bottom { stop-color: var(--brand-primary); }
 @keyframes laBreath { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.015); } }
 @keyframes laRecBlink {
   0%, 100% { opacity: 1; box-shadow: 0 0 8px color-mix(in srgb, var(--brand-rec) 60%, transparent); }

@@ -32,7 +32,7 @@ or a colour changes in one place.
 | `logo/combination-mark-on-light-440.png` | Rendered: the symbol and the name on a light background, 440 px wide (e-mails) |
 | `og-image.png` | Rendered from `og-image.svg` |
 
-Variants: the symbol is `primary` (magenta gradient), `white` or `black`. The combination mark is
+Variants: the symbol is `primary` (flat magenta `#AD1457`, no gradient since 2026-12-18), `white` or `black`. The combination mark is
 `on-dark` (“Delta-” in ink, “QA” in magenta), `on-light` (“Delta-” in Encre Nuit, “QA” in
 magenta), `white` or `black`.
 
@@ -46,6 +46,11 @@ guides the action and marks a difference.
 
 Magenta text on Encre Nuit uses `--brand-primary-text` (#F06292): `--brand-primary` reaches
 only 2.4:1 there, under WCAG AA. Magenta behind white text uses `--brand-primary` (7:1).
+
+Fine-line art direction (2026-12-18): flat colours only, no gradient, blur, glow or shadow, the logo
+included. Drawings use the ink of the theme; magenta marks only an action or a difference. A
+difference drawn on Encre Nuit takes `--brand-primary-text` (#F06292), on a light background
+`--brand-primary` (#AD1457).
 
 Typefaces: **Manrope** for titles, **DM Sans** for text.
 
