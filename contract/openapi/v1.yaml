@@ -42,6 +42,12 @@ info:
     commit are those whose pages carry it; only the last check of each name of each test in each
     environment counts; its status is calculated by Delta-QA at each reading, never stored, and a commit
     is never closed (`GET /commits`, `GET /commits/{commit}`): RUNNING while a check of it is compared.
+
+    Working with an AI agent? Claude Code, Cursor and other MCP clients create, replay and verify the
+    scenarios of a workspace through the Delta-QA MCP server — a separate entry point from this API. The
+    agent adds the server, then the person authorizes it in the browser, no key to copy (an API key still
+    serves an agent without a browser):
+    `claude mcp add --transport http delta-qa https://app.delta-qa.com/api/mcp/v1`.
 servers:
   - url: https://api.delta-qa.com/api/vision/v1
 security:
@@ -386,7 +392,7 @@ components:
         baseBranch: { type: string, maxLength: 500, description: The branch it falls back on when its own has no reference }
         name: { type: string, maxLength: 500, description: "The name of the check, what alone pairs it with its reference; the same name sent again replaces it" }
         url: { type: string, description: The address of the page }
-        title: { type: string, description: The title of the page }
+        title: { type: string, description: "The title of the page, as the browser gives it; empty is none" }
         html: { type: string, description: "The HTML of the page, as the page script serialised it" }
         engineStyles: { type: string, description: The style rules the engine applies outside the HTML; empty without any }
         resources:
