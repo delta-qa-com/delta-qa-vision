@@ -18,8 +18,7 @@ Delta-QA's visual regression SDK for Selenium and Playwright. A test sends its p
 </dependency>
 ```
 
-`X.Y.Z` is the latest version on [Maven Central](https://central.sonatype.com/artifact/com.delta-qa/delta-qa-vision-sdk-java)
-— a beta release, such as `0.0.1-beta2`, while the SDK is in beta.
+`X.Y.Z` is the latest version on [Maven Central](https://central.sonatype.com/artifact/com.delta-qa/delta-qa-vision-sdk-java).
 
 ## Environment variables
 
